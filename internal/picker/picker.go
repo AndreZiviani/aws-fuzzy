@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
@@ -15,6 +16,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/AndreZiviani/fzf-wrapper/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/junegunn/fzf/src/algo"
 )
 
 // ErrAborted is returned by Pick when the user leaves without choosing.
@@ -136,7 +138,13 @@ type Model struct {
 // colours off. Bold, underline and reverse video stay.
 func colorEnabled() bool { return os.Getenv("NO_COLOR") == "" }
 
+// initMatcher sets up the bonuses of the fuzzy matcher, which the matcher
+// library leaves unset until asked. The wrapper does not ask.
+var initMatcher = sync.OnceFunc(func() { algo.Init("default") })
+
 func newModel(cols []Column, items []Item) Model {
+	initMatcher()
+
 	in := textinput.New()
 	in.Prompt = "> "
 	in.SetVirtualCursor(false)
@@ -262,7 +270,7 @@ func (m *Model) refilter() {
 			m.rows = append(m.rows, row{item: i})
 		}
 	} else {
-		m.fz.SetPattern(text)
+		m.fz.SetPattern(foldCase(text)) // the matcher compares the pattern as given
 		results, _ := m.fz.Fuzzy()
 
 		m.rows = make([]row, 0, len(results))

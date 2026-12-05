@@ -30,6 +30,9 @@ type index struct {
 	cellTitle []string
 }
 
+// foldCase lower-cases s one rune for one rune.
+func foldCase(s string) string { return strings.Map(unicode.ToLower, s) }
+
 // clean makes s fit on one line: control characters become spaces.
 func clean(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
