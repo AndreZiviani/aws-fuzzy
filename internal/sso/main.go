@@ -1,9 +1,10 @@
 package sso
 
 import (
+	"context"
 	"github.com/AndreZiviani/aws-fuzzy/internal/afconfig"
 	"github.com/AndreZiviani/aws-fuzzy/internal/awsprofile"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 type Login struct {
@@ -46,12 +47,12 @@ func Command() *cli.Command {
 	command := cli.Command{
 		Name:  "sso",
 		Usage: "SSO Utilities",
-		Subcommands: []*cli.Command{
+		Commands: []*cli.Command{
 			{
 				Name:  "login",
 				Usage: "Login to AWS",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use", Value: "$AWS_PROFILE", EnvVars: []string{"AWSFUZZY_PROFILE", "AWS_PROFILE"}},
+					&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use", Value: "$AWS_PROFILE", Sources: cli.EnvVars("AWSFUZZY_PROFILE", "AWS_PROFILE")},
 					&cli.BoolFlag{Name: "ask", Usage: "Ask before continuing"},
 					&cli.StringFlag{Name: "token", Aliases: []string{"t"}, Usage: "MFA TOTP if using IAM authentication with MFA"},
 					&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "Enable verbose messages"},
@@ -60,10 +61,10 @@ func Command() *cli.Command {
 					&cli.StringFlag{Name: "session", Aliases: []string{"s"}, Usage: "Log this sso-session in instead of printing credentials for a profile"},
 					&cli.BoolFlag{Name: "all", Usage: "Log every sso-session in instead of printing credentials for a profile"},
 				},
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					if c.IsSet("session") || c.Bool("all") {
 						l := SessionLogin{Session: c.String("session"), All: c.Bool("all"), Url: c.Bool("url")}
-						return l.Execute(c.Context)
+						return l.Execute(ctx)
 					}
 					login := NewLogin(c.String("profile"),
 						c.String("token"),
@@ -73,21 +74,21 @@ func Command() *cli.Command {
 						c.Bool("no-cache"),
 					)
 
-					return login.Execute(c.Context)
+					return login.Execute(ctx)
 				},
 			},
 			{
 				Name:  "console",
 				Usage: "Open AWS Console",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use", Value: "$AWS_PROFILE", EnvVars: []string{"AWSFUZZY_PROFILE", "AWS_PROFILE"}},
-					&cli.StringFlag{Name: "region", Aliases: []string{"r"}, Usage: "What AWS region to use", Value: "us-east-1", EnvVars: []string{"AWS_REGION", "AWS_DEFAULT_REGION"}},
+					&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use", Value: "$AWS_PROFILE", Sources: cli.EnvVars("AWSFUZZY_PROFILE", "AWS_PROFILE")},
+					&cli.StringFlag{Name: "region", Aliases: []string{"r"}, Usage: "What AWS region to use", Value: "us-east-1", Sources: cli.EnvVars("AWS_REGION", "AWS_DEFAULT_REGION")},
 					&cli.StringFlag{Name: "service", Aliases: []string{"s"}, Usage: "Open console at specific service"},
 					&cli.BoolFlag{Name: "url", Aliases: []string{"u"}, Usage: "Only print login url"},
 					&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "Enable verbose messages"},
 					&cli.BoolFlag{Name: "no-cache", Aliases: []string{"n"}, Usage: "Dont use cached credentials"},
 				},
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					console := NewConsole(c.String("profile"),
 						c.String("region"),
 						c.String("service"),
@@ -96,7 +97,7 @@ func Command() *cli.Command {
 						c.Bool("no-cache"),
 					)
 
-					return console.Execute(c.Context)
+					return console.Execute(ctx)
 				},
 			},
 			{
@@ -107,13 +108,13 @@ func Command() *cli.Command {
 					&cli.StringFlag{Name: "sso-browser", Aliases: []string{"s"}, Usage: "Specify a sso browser without prompts, e.g '-s firefox', '-s chrome'"},
 					&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "Enable verbose messages"},
 				},
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					browser := NewBrowser(c.String("browser"),
 						c.String("sso-browser"),
 						c.Bool("verbose"),
 					)
 
-					return browser.Execute(c.Context)
+					return browser.Execute(ctx)
 				},
 			},
 			{
@@ -126,18 +127,18 @@ func Command() *cli.Command {
 					&cli.StringFlag{Name: "session", Usage: "sso-session name"},
 					&cli.StringFlag{Name: "account", Usage: "AWS account ID"},
 					&cli.StringFlag{Name: "role", Usage: "IAM Identity Center role (permission set) name"},
-					&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use, when --session is not given", Value: "$AWS_PROFILE", EnvVars: []string{"AWSFUZZY_PROFILE", "AWS_PROFILE"}},
+					&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use, when --session is not given", Value: "$AWS_PROFILE", Sources: cli.EnvVars("AWSFUZZY_PROFILE", "AWS_PROFILE")},
 					&cli.StringFlag{Name: "token", Aliases: []string{"t"}, Usage: "MFA TOTP if using IAM authentication with MFA"},
 					&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "Enable verbose messages"},
 				},
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					cp := NewCredentialProcess(c.String("profile"),
 						awsprofile.SSOTarget{Session: c.String("session"), Account: c.String("account"), Role: c.String("role")},
 						c.String("token"),
 						c.Bool("verbose"),
 					)
 
-					return cp.Execute(c.Context)
+					return cp.Execute(ctx)
 				},
 			},
 			{
@@ -151,9 +152,9 @@ func Command() *cli.Command {
 					&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Usage: "AWS config file (default: $AWS_CONFIG_FILE or ~/.aws/config)"},
 					&cli.BoolFlag{Name: "write", Aliases: []string{"w"}, Usage: "Apply the changes, keeping a timestamped backup"},
 				},
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					m := Migrate{File: c.String("file"), Write: c.Bool("write")}
-					return m.Execute(c.Context)
+					return m.Execute(ctx)
 				},
 			},
 			{
@@ -172,9 +173,9 @@ func Command() *cli.Command {
 					&cli.BoolFlag{Name: "write", Aliases: []string{"w"}, Usage: "Append the new profiles, keeping a timestamped backup"},
 					&cli.BoolFlag{Name: "url", Aliases: []string{"u"}, Usage: "Only print the login url if a login is needed"},
 				},
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					s := Sync{Session: c.String("session"), Template: c.String("name"), Write: c.Bool("write"), Url: c.Bool("url")}
-					return s.Execute(c.Context)
+					return s.Execute(ctx)
 				},
 			},
 			{
@@ -188,7 +189,7 @@ func Command() *cli.Command {
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "session", Aliases: []string{"s"}, Usage: "Only list profiles of this sso-session"},
 				},
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					p := Profiles{Session: c.String("session")}
 					return p.Execute()
 				},
@@ -198,7 +199,7 @@ func Command() *cli.Command {
 				Usage: "Show the stored token of each sso-session",
 				Description: "For each sso-session, shows until when the token in the keychain is valid\n" +
 					"and whether a refresh token is held. Never refreshes nor logs in.",
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					s := Status{}
 					return s.Execute()
 				},

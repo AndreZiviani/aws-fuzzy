@@ -12,7 +12,7 @@ import (
 	awsssm "github.com/aws/aws-sdk-go-v2/service/ssm"
 	awsssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	opentracing "github.com/opentracing/opentracing-go"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 const (

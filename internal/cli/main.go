@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/AndreZiviani/aws-fuzzy/internal/eks"
 	"github.com/AndreZiviani/aws-fuzzy/internal/ssm"
 	"github.com/AndreZiviani/aws-fuzzy/internal/sso"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 var (
@@ -25,10 +26,10 @@ func Run() error {
 	}
 
 	flags := []cli.Flag{
-		&cli.BoolFlag{Name: "verbose", Usage: "Log debug messages"},
+		&cli.BoolFlag{Name: "verbose", Usage: "Log debug messages", Local: true},
 	}
 
-	app := &cli.App{
+	app := &cli.Command{
 		Flags:       flags,
 		Name:        "aws-fuzzy",
 		Usage:       "https://github.com/AndreZiviani/aws-fuzzy",
@@ -43,10 +44,10 @@ func Run() error {
 			ssm.Command(),
 			eks.Command(),
 		},
-		EnableBashCompletion: true,
+		EnableShellCompletion: true,
 	}
 
-	err := app.Run(os.Args)
+	err := app.Run(context.Background(), os.Args)
 	if err != nil {
 		fmt.Println(err)
 
