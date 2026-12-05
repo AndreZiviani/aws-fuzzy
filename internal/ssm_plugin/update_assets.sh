@@ -232,8 +232,14 @@ windows_from_zip() {
   if command -v osslsigncode >/dev/null; then
     local sig
     sig="$(osslsigncode verify -in "$bin")" || die "Authenticode signature check failed"
-    grep -qF "/O=Amazon Web Services, Inc./OU=AWS Systems Manager/" <<<"$sig" ||
+    # The subject is printed as /O=.../OU=.../CN=... by osslsigncode 2.8
+    # (Ubuntu 24.04) and as CN=...,OU=...,O=... with escaped commas by 2.13
+    # (Ubuntu 26.04).
+    if ! grep -qF "/O=Amazon Web Services, Inc./OU=AWS Systems Manager/" <<<"$sig" &&
+      ! grep -qF 'OU=AWS Systems Manager,O=Amazon Web Services\, Inc.,' <<<"$sig"; then
+      printf '%s\n' "$sig" | grep -F 'Subject' >&2 || true
       die "session-manager-plugin.exe is not signed by Amazon Web Services, Inc."
+    fi
     log "signature ok: session-manager-plugin.exe (Authenticode)"
   elif [[ "${SKIP_AUTHENTICODE:-}" == 1 ]]; then
     log "WARNING: Authenticode signature check skipped"
