@@ -2,6 +2,7 @@ package vpc
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/common"
@@ -224,7 +225,7 @@ func DescribeTransitGatewayRouteTables(ctx context.Context, ec2client *ec2.Clien
 	output := make([]*DescribeTransitGatewayRouteTablesOutput, len(routeTables))
 
 	for i, table := range routeTables {
-		tmp, _ := ec2client.SearchTransitGatewayRoutes(ctx,
+		tmp, err := ec2client.SearchTransitGatewayRoutes(ctx,
 			&ec2.SearchTransitGatewayRoutesInput{
 				Filters: []ec2types.Filter{
 					{
@@ -235,6 +236,10 @@ func DescribeTransitGatewayRouteTables(ctx context.Context, ec2client *ec2.Clien
 				TransitGatewayRouteTableId: table.TransitGatewayRouteTableId,
 			},
 		)
+
+		if err != nil {
+			return nil, fmt.Errorf("searching routes of transit gateway route table %s: %w", aws.ToString(table.TransitGatewayRouteTableId), err)
+		}
 
 		routes := tmp.Routes
 
