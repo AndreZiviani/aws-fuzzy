@@ -134,6 +134,22 @@ func Command() *cli.Command {
 					return cp.Execute(c.Context)
 				},
 			},
+			{
+				Name:  "migrate",
+				Usage: "Convert profiles from the aws_fuzzy_sso_* keys to the current format",
+				Description: "Rewrites old-format profiles to a single credential_process line with\n" +
+					"--session, --account and --role, and renames the aws_fuzzy_sso_* keys of\n" +
+					"sso-sessions to sso_start_url and sso_region. Comments, profile names and\n" +
+					"every other section and key are kept. Prints a diff unless --write is given.",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Usage: "AWS config file (default: $AWS_CONFIG_FILE or ~/.aws/config)"},
+					&cli.BoolFlag{Name: "write", Aliases: []string{"w"}, Usage: "Apply the changes, keeping a timestamped backup"},
+				},
+				Action: func(c *cli.Context) error {
+					m := Migrate{File: c.String("file"), Write: c.Bool("write")}
+					return m.Execute(c.Context)
+				},
+			},
 		},
 	}
 
