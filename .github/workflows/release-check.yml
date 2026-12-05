@@ -1,0 +1,44 @@
+name: Release check
+# Runs the release build in snapshot mode (nothing is published) when a pull
+# request touches the files that decide what a release contains.
+on:
+  pull_request:
+    paths:
+      - .goreleaser.yml
+      - .github/workflows/release.yml
+      - .github/workflows/release-check.yml
+      - .github/actions/release-env/**
+      - .github/scripts/**
+      - internal/ssm_plugin/**
+      - go.mod
+      - go.sum
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up the release environment
+        uses: ./.github/actions/release-env
+
+      - name: Run GoReleaser in snapshot mode
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean
+
+      - name: Check that every binary contains its plugin
+        run: python3 -I .github/scripts/check-embedded-plugin.py --dist
