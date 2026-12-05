@@ -41,6 +41,14 @@ type Field struct {
 	// Hint names the field when a filter matches it and the table does not
 	// show it. Empty means the lower-cased key followed by the value.
 	Hint string
+	// NoSearch makes the field display only: no filter matches it.
+	NoSearch bool
+	// IDPrefixes marks an opaque identifier that would only add noise to a
+	// short filter. With KeyValue the key is the identifier and the value is
+	// still searched; without it the whole value is the identifier. It is
+	// searched only while some term of the filter starts with one of the
+	// prefixes, compared ignoring case. NoSearch wins over it.
+	IDPrefixes []string
 }
 
 // Group is a titled block of fields in the details pane.
@@ -88,12 +96,25 @@ type row struct {
 	hits map[int][]int // piece -> matched rune offsets
 }
 
+// variant is the search text of every item for one set of unlocked prefixes.
+type variant struct {
+	ix    []index
+	texts fzfInput
+}
+
 // Model is the Bubble Tea model of the picker.
 type Model struct {
 	cols  []Column
 	items []Item
-	ix    []index
-	natW  []int // natural width of each column over all items
+	ix    []index // the indexes of the filter that produced the rows
+	natW  []int   // natural width of each column over all items
+
+	// Identifier fields are searched only when the filter starts like one,
+	// so the search text depends on the filter. The prefixes are those the
+	// items declare, lower case; variants holds the indexes and texts built
+	// for each set of prefixes the filter has started so far.
+	prefixes []string
+	variants map[string]*variant
 
 	fz    *fzfwrapper.Wrapper
 	input textinput.Model
@@ -142,11 +163,19 @@ func newModel(cols []Column, items []Item) Model {
 		natW:   make([]int, len(cols)),
 	}
 
-	texts := make(fzfInput, 0, len(items))
+	seen := map[string]bool{}
+
 	for _, it := range items {
-		ix := buildIndex(cols, it)
-		m.ix = append(m.ix, ix)
-		texts = append(texts, ix.text)
+		for _, g := range it.Groups {
+			for _, f := range g.Fields {
+				for _, p := range f.IDPrefixes {
+					if p = strings.ToLower(p); p != "" && !seen[p] {
+						seen[p] = true
+						m.prefixes = append(m.prefixes, p)
+					}
+				}
+			}
+		}
 
 		for c := range cols {
 			if c < len(it.Cells) {
@@ -164,7 +193,7 @@ func newModel(cols []Column, items []Item) Model {
 	}
 
 	m.fz = fzfwrapper.NewWrapper(fzfwrapper.WithSortBy(fzfwrapper.ByScore, fzfwrapper.ByPosition, fzfwrapper.ByLength))
-	m.fz.SetInput(texts)
+	m.variants = map[string]*variant{}
 	m.refilter()
 
 	return m
@@ -173,10 +202,59 @@ func newModel(cols []Column, items []Item) Model {
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd { return nil }
 
+// unlockedBy returns the identifier prefixes the filter starts: those some
+// term begins with. The matcher splits the filter into terms at single
+// spaces and requires all of them, each anywhere in the search text, so a
+// prefix typed in any term opens its fields for every term.
+func (m Model) unlockedBy(filter string) []string {
+	var out []string
+
+	for _, p := range m.prefixes {
+		for _, term := range strings.Split(strings.ToLower(filter), " ") {
+			if strings.HasPrefix(term, p) {
+				out = append(out, p)
+
+				break
+			}
+		}
+	}
+
+	return out
+}
+
+// searchText returns the variant for the given unlocked prefixes, building
+// it the first time.
+func (m *Model) searchText(unlocked []string) *variant {
+	key := strings.Join(unlocked, "\x00")
+	if v, ok := m.variants[key]; ok {
+		return v
+	}
+
+	active := make(map[string]bool, len(unlocked))
+	for _, p := range unlocked {
+		active[p] = true
+	}
+
+	v := &variant{}
+	for _, it := range m.items {
+		ix := buildIndex(m.cols, it, active)
+		v.ix = append(v.ix, ix)
+		v.texts = append(v.texts, ix.text)
+	}
+
+	m.variants[key] = v
+
+	return v
+}
+
 // refilter rebuilds the rows from the filter text. The selection goes to the
 // best match, which is the bottom row.
 func (m *Model) refilter() {
 	text := m.input.Value()
+
+	v := m.searchText(m.unlockedBy(text))
+	m.ix = v.ix
+	m.fz.SetInput(v.texts)
 
 	if strings.TrimSpace(text) == "" {
 		m.rows = make([]row, 0, len(m.items))

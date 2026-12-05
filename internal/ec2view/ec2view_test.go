@@ -1,11 +1,85 @@
 package ec2view
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/AndreZiviani/aws-fuzzy/internal/picker"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 )
+
+// searchClass says how a details field takes part in the filter.
+func searchClass(f picker.Field) string {
+	switch {
+	case f.Col != "":
+		return "cell"
+	case f.NoSearch:
+		return "display"
+	case len(f.IDPrefixes) > 0 && f.KeyValue:
+		return "id-key:" + strings.Join(f.IDPrefixes, ",")
+	case len(f.IDPrefixes) > 0:
+		return "id:" + strings.Join(f.IDPrefixes, ",")
+	}
+
+	return "always"
+}
+
+func TestSearchClassOfEveryField(t *testing.T) {
+	i := fakeInstance()
+	i.PublicIpAddress = aws.String("203.0.113.7")
+	i.PublicDnsName = aws.String("ec2-203-0-113-7.example.internal")
+	i.KeyName = aws.String("test-key")
+	i.State = &ec2types.InstanceState{Name: ec2types.InstanceStateNameRunning}
+
+	got := map[string]string{}
+
+	for _, g := range Item(i).Groups {
+		for _, f := range g.Fields {
+			name := g.Name + "/" + f.Key
+			if g.Name == "Tags" || g.Name == "Security groups" {
+				name = g.Name + "/*"
+			}
+			if prev, ok := got[name]; ok && prev != searchClass(f) {
+				t.Errorf("%s has two classes: %s and %s", name, prev, searchClass(f))
+			}
+			got[name] = searchClass(f)
+		}
+	}
+
+	want := map[string]string{
+		"Identity/Name":        "cell",
+		"Identity/Instance ID": "cell",
+		"Identity/Type":        "cell",
+		"Identity/Zone":        "cell",
+		"Identity/State":       "display",
+		"Identity/Lifecycle":   "display",
+		"Identity/AMI":         "id:ami-",
+		"Identity/Key pair":    "display",
+		"Network/Private IP":   "cell",
+		"Network/Private DNS":  "display",
+		"Network/Public IP":    "always",
+		"Network/Public DNS":   "display",
+		"Network/VPC":          "id:vpc-",
+		"Network/Subnet":       "id:subnet-",
+		"Network/Interface":    "id:eni-",
+		"Storage/Volume":       "id:vol-",
+		"Security groups/*":    "id-key:sg-",
+		"Tags/*":               "always",
+	}
+
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("%s is %q, want %q", k, got[k], w)
+		}
+	}
+
+	for k := range got {
+		if _, ok := want[k]; !ok {
+			t.Errorf("field %s has no expected class", k)
+		}
+	}
+}
 
 // fakeInstance is made up: nothing here belongs to a real account.
 func fakeInstance() ec2types.Instance {
