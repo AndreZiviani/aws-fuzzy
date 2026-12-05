@@ -80,11 +80,7 @@ func (p *Session) DoSsm(ctx context.Context, cfg aws.Config, id string) error {
 		string(inputJson),
 	)
 
-	_, err = ssmclient.TerminateSession(ctx, &awsssm.TerminateSessionInput{
-		SessionId: session.SessionId,
-	})
-
-	return err
+	return terminateSession(ctx, ssmclient, session.SessionId)
 }
 
 func (p *Session) Execute(ctx context.Context) error {

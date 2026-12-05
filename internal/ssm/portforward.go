@@ -84,11 +84,7 @@ func (p *PortForward) DoPortForward(ctx context.Context, cfg aws.Config, id, loc
 		string(inputJson),
 	)
 
-	_, err = ssmclient.TerminateSession(ctx, &awsssm.TerminateSessionInput{
-		SessionId: session.SessionId,
-	})
-
-	return err
+	return terminateSession(ctx, ssmclient, session.SessionId)
 }
 
 func (p *PortForward) Execute(ctx context.Context) error {
