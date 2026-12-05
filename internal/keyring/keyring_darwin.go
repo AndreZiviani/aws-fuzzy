@@ -39,13 +39,35 @@ func (k macOSXKeychain) Get(service, username string) (string, error) {
 		"-s", service,
 		"-wa", username).CombinedOutput()
 	if err != nil {
-		if strings.Contains(string(out), "could not be found") {
+		if isNotFoundOutput(out) {
 			err = ErrKeyringNotFound
 		}
 		return "", err
 	}
 
-	trimStr := strings.TrimSpace(string(out[:]))
+	return decodeSecret(string(out))
+}
+
+// isNotFoundOutput reports whether the output of the security CLI says the
+// item does not exist.
+func isNotFoundOutput(out []byte) bool {
+	return strings.Contains(string(out), "could not be found")
+}
+
+// isTooBigOutput reports whether the output of the security CLI says the
+// value was refused for its size.
+func isTooBigOutput(out []byte) bool {
+	return strings.Contains(string(out), "Data too long") || strings.Contains(string(out), "value is too large")
+}
+
+// encodeSecret wraps a secret the way Set stores it.
+func encodeSecret(password string) string {
+	return base64EncodingPrefix + base64.StdEncoding.EncodeToString([]byte(password))
+}
+
+// decodeSecret turns the output of find-generic-password back into the secret.
+func decodeSecret(out string) (string, error) {
+	trimStr := strings.TrimSpace(out)
 	// if the string has the well-known prefix, assume it's encoded
 	if strings.HasPrefix(trimStr, encodingPrefix) {
 		dec, err := hex.DecodeString(trimStr[len(encodingPrefix):])
@@ -63,7 +85,7 @@ func (k macOSXKeychain) Set(service, username, password string) error {
 	// if the added secret has multiple lines or some non ascii,
 	// osx will hex encode it on return. To avoid getting garbage, we
 	// encode all passwords
-	password = base64EncodingPrefix + base64.StdEncoding.EncodeToString([]byte(password))
+	password = encodeSecret(password)
 
 	// Delete any existing item before creating a new one. Using -U (update) on
 	// an item created with different ACLs triggers a macOS keychain password
@@ -79,7 +101,7 @@ func (k macOSXKeychain) Set(service, username, password string) error {
 		"-w", password,
 	).CombinedOutput()
 	if err != nil {
-		if strings.Contains(string(out), "Data too long") || strings.Contains(string(out), "value is too large") {
+		if isTooBigOutput(out) {
 			return ErrSetDataTooBig
 		}
 		return err
@@ -95,7 +117,7 @@ func (k macOSXKeychain) Delete(service, username string) error {
 		"delete-generic-password",
 		"-s", service,
 		"-a", username).CombinedOutput()
-	if strings.Contains(string(out), "could not be found") {
+	if isNotFoundOutput(out) {
 		err = ErrKeyringNotFound
 	}
 	return err
@@ -114,7 +136,7 @@ func (k macOSXKeychain) DeleteAll(service string) error {
 			execPathKeychain,
 			"delete-generic-password",
 			"-s", service).CombinedOutput()
-		if strings.Contains(string(out), "could not be found") {
+		if isNotFoundOutput(out) {
 			return nil
 		} else if err != nil {
 			return err
