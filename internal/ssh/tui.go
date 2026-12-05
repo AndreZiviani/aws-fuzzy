@@ -5,11 +5,10 @@ import (
 	"fmt"
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/common"
-	"github.com/AndreZiviani/fzf-wrapper/v2"
+	"github.com/AndreZiviani/aws-fuzzy/internal/picker"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"github.com/rivo/tview"
 )
 
 type Instance struct {
@@ -123,128 +122,35 @@ func (i Instance) PrintDetails() string {
 	return output.String()
 }
 
-type Tui struct {
-	app             *tview.Application
-	flex            *tview.Flex
-	input           *tview.InputField
-	resourceList    *tview.List
-	resourceDetails *tview.TextView
-	fzf             *fzfwrapper.Wrapper
-	instances       []Instance
-	selected        *Instance
-	instanceIdx     []int
-}
-
-type FzfData struct {
-	Instances []Instance
-}
-
-func NewFzfData(instancesOutput *ec2.DescribeInstancesOutput) *FzfData {
-	f := FzfData{}
-
-	f.Instances = make([]Instance, 0)
+// flattenInstances collapses the reservations of a DescribeInstances response
+// into a flat list.
+func flattenInstances(instancesOutput *ec2.DescribeInstancesOutput) []Instance {
+	instances := make([]Instance, 0)
 
 	for _, r := range instancesOutput.Reservations {
 		for _, i := range r.Instances {
-			tmp := Instance{}
-			tmp.Instance = i // force ec2type.Instance to be my Instance type, see embedded struct doc
-			f.Instances = append(f.Instances, tmp)
+			// force ec2type.Instance to be my Instance type, see embedded struct doc
+			instances = append(instances, Instance{Instance: i})
 		}
 	}
 
-	return &f
-}
-
-func (f FzfData) FzfInputList() []string {
-	out := make([]string, 0, f.FzfInputLen())
-
-	for _, i := range f.Instances {
-		out = append(out, i.PrintDetails())
-	}
-
-	return out
-}
-
-func (f FzfData) FzfInputLen() int {
-	return len(f.Instances)
-}
-
-func (t *Tui) resourceListFunc(id int, text string, secondary string, shortcut rune) {
-	t.resourceDetails.SetText(
-		fmt.Sprintf("%s\n", secondary),
-	)
-}
-
-func (t *Tui) inputFunc(text string) {
-	if text == "" {
-		t.resourceList.Clear()
-		last := len(t.instances) - 1
-		for k, v := range t.instances {
-			t.instanceIdx[last-k] = k
-			t.resourceList.InsertItem(
-				-t.resourceList.GetItemCount()-1,
-				v.PrintName(),
-				v.PrintDetails(),
-				0, nil,
-			)
-		}
-		return
-	}
-
-	t.fzf.SetPattern(text)
-	results, _ := t.fzf.Fuzzy()
-
-	t.resourceList.Clear()
-	t.resourceDetails.Clear()
-
-	last := len(results) - 1
-	for k, v := range results {
-		t.instanceIdx[last-k] = int(v.Item.Index())
-		i := t.instances[v.Item.Index()]
-		t.resourceList.InsertItem(
-			-t.resourceList.GetItemCount()-1,
-			tview.TranslateANSI(
-				i.PrintName(),
-			),
-			tview.TranslateANSI(v.HighlightResult()),
-			0, nil,
-		)
-	}
-
-	t.resourceList.SetCurrentItem(-1)
-	t.resourceList.SetOffset(0, 0)
-	boldItem(t.resourceList, t.resourceList.GetCurrentItem())
+	return instances
 }
 
 func tui(instancesOutput *ec2.DescribeInstancesOutput) (*Instance, error) {
+	return pick(flattenInstances(instancesOutput))
+}
 
-	t := NewTui()
-
-	fzfInput := NewFzfData(instancesOutput)
-	t.fzf.SetInput(fzfInput)
-	t.instances = fzfInput.Instances
-	t.instanceIdx = make([]int, len(t.instances))
-
-	last := len(t.instances) - 1
-
-	for k, v := range t.instances {
-		t.instanceIdx[last-k] = k // reverse order since we are adding items to the beggining of the list
-		t.resourceList.InsertItem(
-			-t.resourceList.GetItemCount()-1,
-			v.PrintName(),
-			v.PrintDetails(),
-			0, nil,
-		)
+func pick(instances []Instance) (*Instance, error) {
+	entries := make([]picker.Entry, 0, len(instances))
+	for _, i := range instances {
+		entries = append(entries, picker.Entry{Line: i.PrintName(), Details: i.PrintDetails()})
 	}
 
-	if err := t.app.SetRoot(t.flex, true).SetFocus(t.flex).Run(); err != nil {
-		panic(err)
+	idx, err := picker.Pick(entries)
+	if err != nil {
+		return nil, err
 	}
 
-	if t.selected == nil {
-		// user aborted the selection (ctrl+c?)
-		return nil, fmt.Errorf("aborting by user request")
-	}
-
-	return t.selected, nil
+	return &instances[idx], nil
 }
