@@ -18,6 +18,33 @@ aws-fuzzy is a tool to retrieve information from multiple AWS services.
 
 Check the releases page [here](https://github.com/AndreZiviani/aws-fuzzy/releases)
 
+The release binaries embed the AWS `session-manager-plugin` (version in `internal/ssm_plugin/plugin.version`), which `ssm` needs, so nothing else has to be installed.
+
+## Build from source
+
+The plugin binaries are not in the repository. A build can embed one or use the one on your machine.
+
+**Without the embedded plugin** (the default, for `go build` and `go install`):
+
+```sh
+go build -o aws-fuzzy ./cmd/aws-fuzzy
+```
+
+`aws-fuzzy ssm` then runs the `session-manager-plugin` found on `PATH`. If there is none it stops with an error before a session is started. Either [install the AWS plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) or build with the plugin embedded.
+
+**With the embedded plugin**, as in the releases:
+
+```sh
+./internal/ssm_plugin/update_assets.sh
+go build -tags embedplugin -o aws-fuzzy ./cmd/aws-fuzzy
+```
+
+The script downloads the plugin for every platform from the official AWS locations into `internal/ssm_plugin/assets/` (ignored by git), checks the signatures AWS publishes, and fails unless each binary matches the sha256 pinned in `internal/ssm_plugin/plugin.sha256`. Run it again whenever the pinned version changes. It needs `bash`, `curl`, `unzip`, `tar`, `file`, `gpg`, `git`, `go`, `dpkg-deb` (or `bsdtar`, or `ar`) and `sha256sum` or `shasum`; `osslsigncode` is optional, and a missing one only costs the Authenticode check of the Windows binary. With the tag but without running the script the build fails, because the files to embed are missing.
+
+To move to a newer plugin version on purpose, run `./internal/ssm_plugin/update_assets.sh --update-manifest [VERSION]` on macOS with `osslsigncode` installed, and commit the changed `plugin.version` and `plugin.sha256`.
+
+`goreleaser release --snapshot --clean` builds every target as a release does, without publishing.
+
 
 # Usage
 

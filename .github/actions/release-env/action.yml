@@ -1,0 +1,54 @@
+name: Release environment
+description: >
+  Tools that goreleaser needs on an ubuntu runner: Go (version from go.mod),
+  Zig and the macOS SDK for the darwin builds, and osslsigncode for the
+  Authenticode check in internal/ssm_plugin/update_assets.sh. Run it after
+  checkout.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+
+    - name: Set up Zig
+      uses: goto-bus-stop/setup-zig@v2
+      with:
+        version: 0.14.0
+
+    - name: Install osslsigncode
+      shell: bash
+      run: sudo apt-get install -y osslsigncode
+
+    - name: Find the latest macOS SDK
+      id: sdk-version
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        echo "version=$(gh api repos/joseluisq/macosx-sdks/releases/latest --jq .tag_name)" | tee -a "$GITHUB_OUTPUT"
+
+    - name: Cache macOS SDK
+      id: cache-sdk
+      uses: actions/cache@v6
+      with:
+        path: |
+          ../sdk
+        key: macos-sdk-${{ steps.sdk-version.outputs.version }}
+        restore-keys: |
+          macos-sdk-
+
+    - name: Download macOS SDK
+      if: steps.cache-sdk.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SDK_VERSION: ${{ steps.sdk-version.outputs.version }}
+      run: |
+        set -euo pipefail
+        curl -fsSLO "https://github.com/joseluisq/macosx-sdks/releases/download/${SDK_VERSION}/MacOSX${SDK_VERSION}.sdk.tar.xz"
+        tar xf "MacOSX${SDK_VERSION}.sdk.tar.xz"
+        mv "MacOSX${SDK_VERSION}.sdk" ../sdk
+        rm "MacOSX${SDK_VERSION}.sdk.tar.xz"

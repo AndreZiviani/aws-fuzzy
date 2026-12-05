@@ -1,13 +1,27 @@
 #!/usr/bin/env bash
 #
-# Update the session-manager-plugin binaries embedded under assets/plugin.
+# Fetch the session-manager-plugin binaries that a build with the embedplugin
+# tag embeds. They live under assets/plugin, which is not in git.
 #
-#   ./update_assets.sh [VERSION]
+#   ./update_assets.sh                          fetch the pinned version
+#   ./update_assets.sh --update-manifest [VER]  bump the pin (VER defaults to
+#                                               the one AWS publishes as latest)
 #
-# VERSION defaults to the one AWS publishes as latest. Every target is taken
-# at that one version, and assets/plugin is only touched once all six
-# binaries have been obtained and verified, so a failure leaves the
-# embedded binaries as they were.
+# plugin.version and plugin.sha256 (next to this script) are the pin: the
+# version, and the sha256 of the binary of every target, in the format of
+# sha256sum. A normal run downloads every target at the pinned version,
+# verifies it as described below, and fails unless each binary matches
+# plugin.sha256. Because the pin is exact, a normal run gives the same bytes
+# on every host, whichever of the checks below it could run there.
+# --update-manifest is for bumping the version on purpose: it runs all the
+# checks, then rewrites the two files, and the change is to be reviewed and
+# committed. In that mode a check that cannot run is an error, not a skip
+# (SKIP_MACOS_SIGNATURE=1 and SKIP_AUTHENTICODE=1 override it, loudly).
+#
+# Every target is taken at one version, and assets/plugin is only touched
+# once all six binaries have been obtained, verified and matched against the
+# pin, so a failure leaves the binaries as they were. Any failure exits
+# non-zero.
 #
 # Sources, all official:
 #   - darwin, linux amd64/arm64, windows: the AWS distribution bucket
@@ -22,22 +36,29 @@
 #     published by AWS, checked against the AWS signing key below.
 #   - macOS: the signed .pkg installer must pass pkgutil, and its binary
 #     must be byte-identical to the one in the bundle zip, which also has
-#     to pass codesign. Needs macOS; SKIP_MACOS_SIGNATURE=1 skips it.
+#     to pass codesign. Needs macOS. Elsewhere a normal run skips it and
+#     relies on the pin, which was made on macOS; --update-manifest needs it
+#     (or SKIP_MACOS_SIGNATURE=1).
 #   - windows: AWS publishes no detached signature. The Authenticode
 #     signature (Amazon Web Services, Inc., AWS Systems Manager) is checked
-#     with osslsigncode when it is installed; otherwise the script warns.
+#     with osslsigncode when it is installed; otherwise a normal run warns
+#     and relies on the pin, and --update-manifest fails (or
+#     SKIP_AUTHENTICODE=1).
 #   - every binary: architecture with file(1), GOOS/GOARCH from the Go
 #     build info, the version string inside the binary, and the output of
 #     --version for the binary that runs on this host.
 #
 # Needs: bash, curl, unzip, tar, dpkg-deb (or bsdtar, or GNU ar), file,
-# gpg, git, go.
+# gpg, git, go, and sha256sum or shasum.
 # KEEP_TMP=1 keeps the work directory for inspection.
 
 set -euo pipefail
 
 cd "$(dirname "$0")"
-ASSETS="$PWD/assets/plugin"
+HERE="$PWD"
+ASSETS="$HERE/assets/plugin"
+PIN_VERSION="$HERE/plugin.version"
+PIN_SUMS="$HERE/plugin.sha256"
 BASE=https://s3.amazonaws.com/session-manager-downloads/plugin
 SOURCE_REPO=https://github.com/aws/session-manager-plugin.git
 
@@ -70,10 +91,34 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 for tool in curl unzip tar file gpg git go; do
   command -v "$tool" >/dev/null || die "$tool is required"
 done
+if command -v sha256sum >/dev/null; then
+  sha256() { sha256sum -- "$@"; }
+elif command -v shasum >/dev/null; then
+  sha256() { shasum -a 256 -- "$@"; }
+else
+  die "sha256sum or shasum is required"
+fi
 command -v dpkg-deb >/dev/null || command -v bsdtar >/dev/null || command -v ar >/dev/null ||
   die "dpkg-deb, bsdtar or ar is required"
 
-VERSION="${1:-$(curl -fsSL "$BASE/latest/VERSION")}"
+UPDATE=0
+if [[ "${1:-}" == --update-manifest ]]; then
+  UPDATE=1
+  shift
+fi
+[[ $# -le 1 ]] || die "usage: update_assets.sh [--update-manifest [VERSION]]"
+
+PINNED=""
+if [[ -f "$PIN_VERSION" ]]; then
+  PINNED="$(tr -d '[:space:]' <"$PIN_VERSION")"
+fi
+if [[ "$UPDATE" == 1 ]]; then
+  VERSION="${1:-$(curl -fsSL "$BASE/latest/VERSION")}"
+else
+  [[ -n "$PINNED" && -f "$PIN_SUMS" ]] || die "plugin.version or plugin.sha256 is missing; run with --update-manifest"
+  [[ -z "${1:-}" || "$1" == "$PINNED" ]] || die "the pinned version is $PINNED, not $1; use --update-manifest to bump it"
+  VERSION="$PINNED"
+fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unexpected version: $VERSION"
 log "session-manager-plugin $VERSION"
 
@@ -138,7 +183,9 @@ macos_signature() { # macos_signature <bucket directory> <binary>
     return
   fi
   if ! command -v pkgutil >/dev/null || ! command -v codesign >/dev/null; then
-    die "the macOS signature check needs macOS (or set SKIP_MACOS_SIGNATURE=1)"
+    [[ "$UPDATE" == 0 ]] || die "the macOS signature check needs macOS (or set SKIP_MACOS_SIGNATURE=1)"
+    log "macOS signature check needs macOS, not run for $1; the pin covers it"
+    return
   fi
   local dir="$TMP/$1-pkg"
   mkdir -p "$dir"
@@ -185,11 +232,21 @@ windows_from_zip() {
   if command -v osslsigncode >/dev/null; then
     local sig
     sig="$(osslsigncode verify -in "$bin")" || die "Authenticode signature check failed"
-    grep -qF "/O=Amazon Web Services, Inc./OU=AWS Systems Manager/" <<<"$sig" ||
+    # The subject is printed as /O=.../OU=.../CN=... by osslsigncode 2.8
+    # (Ubuntu 24.04) and as CN=...,OU=...,O=... with escaped commas by 2.13
+    # (Ubuntu 26.04).
+    if ! grep -qF "/O=Amazon Web Services, Inc./OU=AWS Systems Manager/" <<<"$sig" &&
+      ! grep -qF 'OU=AWS Systems Manager,O=Amazon Web Services\, Inc.,' <<<"$sig"; then
+      printf '%s\n' "$sig" | grep -F 'Subject' >&2 || true
       die "session-manager-plugin.exe is not signed by Amazon Web Services, Inc."
+    fi
     log "signature ok: session-manager-plugin.exe (Authenticode)"
+  elif [[ "${SKIP_AUTHENTICODE:-}" == 1 ]]; then
+    log "WARNING: Authenticode signature check skipped"
+  elif [[ "$UPDATE" == 1 ]]; then
+    die "osslsigncode is required to check the Authenticode signature (or set SKIP_AUTHENTICODE=1)"
   else
-    log "WARNING: osslsigncode not installed, Authenticode signature not checked"
+    log "WARNING: osslsigncode not installed, Authenticode signature not checked; the pin covers it"
   fi
   mkdir -p "$OUT/windows_amd64"
   cp "$bin" "$OUT/windows_amd64/session-manager-plugin.exe"
@@ -265,21 +322,38 @@ darwin_from_bundle darwin_arm64 mac_arm64
 windows_from_zip
 linux_arm_from_source
 
-check_binary darwin_amd64 '^Mach-O 64-bit executable x86_64' darwin amd64
-check_binary darwin_arm64 '^Mach-O 64-bit executable arm64' darwin arm64
+check_binary darwin_amd64 '^Mach-O 64-bit (executable )?x86_64( executable)?' darwin amd64
+check_binary darwin_arm64 '^Mach-O 64-bit (executable )?arm64( executable)?' darwin arm64
 check_binary linux_amd64 '^ELF 64-bit LSB .*x86-64' linux amd64
 check_binary linux_arm64 '^ELF 64-bit LSB .*ARM aarch64' linux arm64
 check_binary linux_arm '^ELF 32-bit LSB .*ARM, EABI5' linux arm 6
 check_binary windows_amd64 '^PE32\+ executable .*x86-64' windows amd64
 
+TARGETS=(darwin_amd64 darwin_arm64 linux_amd64 linux_arm linux_arm64 windows_amd64)
+
+# one line per target, in the format of sha256sum, paths relative to assets/plugin
+SUMS="$TMP/plugin.sha256"
+: >"$SUMS"
+for target in "${TARGETS[@]}"; do
+  (cd "$OUT" && sha256 "$target"/session-manager-plugin*) >>"$SUMS"
+done
+
+if [[ "$UPDATE" == 1 ]]; then
+  printf '%s\n' "$VERSION" >"$PIN_VERSION"
+  cp "$SUMS" "$PIN_SUMS"
+  log "wrote plugin.version and plugin.sha256 for $VERSION; review and commit them"
+else
+  if ! diff <(sort "$PIN_SUMS") <(sort "$SUMS") >&2; then
+    die "the downloaded binaries do not match plugin.sha256 (lines marked < are the pin, > what was downloaded)"
+  fi
+  log "all binaries match plugin.sha256"
+fi
+
 log "all targets verified, updating $ASSETS"
-for target in darwin_amd64 darwin_arm64 linux_amd64 linux_arm linux_arm64 windows_amd64; do
+for target in "${TARGETS[@]}"; do
+  install -d "$ASSETS/$target"
   for bin in "$OUT/$target"/*; do
     install -m 0755 "$bin" "$ASSETS/$target/$(basename "$bin")"
   done
 done
-if command -v sha256sum >/dev/null; then
-  (cd "$ASSETS" && sha256sum -- */session-manager-plugin*)
-else
-  (cd "$ASSETS" && shasum -a 256 -- */session-manager-plugin*)
-fi
+log "done"

@@ -1,11 +1,13 @@
 version: 2
 
-# This is an example .goreleaser.yml file with some sane defaults.
-# Make sure to check the documentation at http://goreleaser.com
+# Every build embeds the AWS session-manager-plugin (the embedplugin tag), so
+# release artifacts need no separate plugin install.
 before:
   hooks:
-    # You may remove this if you don't use go modules.
     - go mod download
+    # Fetch and verify the session-manager-plugin binaries that the embedplugin
+    # tag embeds. Fail-closed: if this fails, the release fails.
+    - ./internal/ssm_plugin/update_assets.sh
 builds:
   - id: "linux"
     env:
@@ -20,6 +22,12 @@ builds:
       - "6"
       - "7"
     main: ./cmd/aws-fuzzy/main.go
+    tags:
+      - embedplugin
+    hooks:
+      post:
+        # fail the release if a binary came out without its plugin
+        - python3 -I .github/scripts/check-embedded-plugin.py "{{ .Path }}" "{{ .Os }}" "{{ .Arch }}"
     ldflags:
       - -X github.com/AndreZiviani/aws-fuzzy/internal/cli.version={{.Version}}
   - id: "windows"
@@ -30,6 +38,12 @@ builds:
     goarch:
       - amd64
     main: ./cmd/aws-fuzzy/main.go
+    tags:
+      - embedplugin
+    hooks:
+      post:
+        # fail the release if a binary came out without its plugin
+        - python3 -I .github/scripts/check-embedded-plugin.py "{{ .Path }}" "{{ .Os }}" "{{ .Arch }}"
     ldflags:
       - -X github.com/AndreZiviani/aws-fuzzy/internal/cli.version={{.Version}}
   - id: "macos"
@@ -41,6 +55,12 @@ builds:
       - amd64
       - arm64
     main: ./cmd/aws-fuzzy/main.go
+    tags:
+      - embedplugin
+    hooks:
+      post:
+        # fail the release if a binary came out without its plugin
+        - python3 -I .github/scripts/check-embedded-plugin.py "{{ .Path }}" "{{ .Os }}" "{{ .Arch }}"
     flags: -buildmode=pie
     ldflags:
       - -s -w -X github.com/AndreZiviani/aws-fuzzy/internal/cli.version={{.Version}}
@@ -57,11 +77,12 @@ builds:
           - CGO_LDFLAGS=--sysroot=/home/runner/work/aws-fuzzy/sdk -F/System/Library/Frameworks -L/usr/lib
           - CC=zig cc -target aarch64-macos-none -I /home/runner/work/aws-fuzzy/sdk/usr/include -F /home/runner/work/aws-fuzzy/sdk/System/Library/Frameworks -L /usr/lib -Wno-availability -Wno-expansion-to-defined -Wno-nullability-completeness
 archives:
-  - format: binary
+  - formats:
+      - binary
 checksum:
   name_template: 'checksums.txt'
 snapshot:
-  name_template: "{{ .Tag }}-next"
+  version_template: "{{ .Tag }}-next"
 changelog:
   sort: asc
   filters:

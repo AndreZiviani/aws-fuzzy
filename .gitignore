@@ -4,3 +4,6 @@ artifacts/*
 dist/*
 *.html
 main
+
+# session-manager-plugin binaries, fetched by internal/ssm_plugin/update_assets.sh
+/internal/ssm_plugin/assets/
