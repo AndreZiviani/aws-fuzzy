@@ -37,6 +37,12 @@ func (p *Session) DoSsm(ctx context.Context, cfg aws.Config, id string) error {
 	}
 	inputJson, _ := json.Marshal(input)
 
+	// The RunPlugin error is ignored below, so extract the plugin first and
+	// report a failure before a session is started.
+	if _, err := ssm_plugin.ExtractAssets(); err != nil {
+		return err
+	}
+
 	ssmclient := awsssm.NewFromConfig(cfg)
 
 	session, err := ssmclient.StartSession(ctx, input)
@@ -74,11 +80,7 @@ func (p *Session) DoSsm(ctx context.Context, cfg aws.Config, id string) error {
 		string(inputJson),
 	)
 
-	_, err = ssmclient.TerminateSession(ctx, &awsssm.TerminateSessionInput{
-		SessionId: session.SessionId,
-	})
-
-	return err
+	return terminateSession(ctx, ssmclient, session.SessionId)
 }
 
 func (p *Session) Execute(ctx context.Context) error {

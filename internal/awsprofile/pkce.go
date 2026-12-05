@@ -214,7 +214,7 @@ func buildAuthorizationURL(authEndpoint, clientID, redirectURI, codeChallenge, s
 }
 
 // SSOPKCEFlowFromStartUrl performs the PKCE authorization code flow to retrieve an SSO token.
-func SSOPKCEFlowFromStartUrl(ctx context.Context, cfg aws.Config, startUrl string, profile string) (*securestorage.SSOToken, error) {
+func SSOPKCEFlowFromStartUrl(ctx context.Context, cfg aws.Config, s *Session) (*securestorage.SSOToken, error) {
 	if cfg.Region == "" {
 		return nil, errors.New("AWS region is required for authorization code flow")
 	}
@@ -226,8 +226,8 @@ func SSOPKCEFlowFromStartUrl(ctx context.Context, cfg aws.Config, startUrl strin
 	// Section 7.3, authorization servers MUST allow any port to be specified for
 	// loopback redirect URIs. AWS IAM Identity Center implements this exemption:
 	// the portless URI is registered, but the actual redirect uses a port-specific URI.
-	reg, err := getOrRegisterClient(ctx, ssooidcClient, cfg, startUrl, []string{GrantTypeAuthCode, GrantTypeRefreshToken}, &ClientRegistrationOpts{
-		IssuerUrl:    startUrl,
+	reg, err := getOrRegisterClient(ctx, ssooidcClient, cfg, s.StartURL, []string{GrantTypeAuthCode, GrantTypeRefreshToken}, &ClientRegistrationOpts{
+		IssuerUrl:    s.StartURL,
 		RedirectUris: []string{"http://127.0.0.1" + callbackPath},
 	})
 	if err != nil {
@@ -272,7 +272,7 @@ func SSOPKCEFlowFromStartUrl(ctx context.Context, cfg aws.Config, startUrl strin
 	}
 
 	clio.Info("Opening browser for authentication...")
-	if err := openBrowserForSSO(afcfg, authURL, profile, false); err != nil {
+	if err := openBrowserForSSO(afcfg, authURL, s, false); err != nil {
 		return nil, fmt.Errorf("opening browser: %w", err)
 	}
 

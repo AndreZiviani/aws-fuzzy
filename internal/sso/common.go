@@ -28,27 +28,22 @@ func NewAwsConfig(ctx context.Context, creds *aws.Credentials, opts ...func(*con
 	return cfg, nil
 }
 
+// GetProfile returns a profile from the AWS config files.
 func (p *Login) GetProfile(profile string) (*awsprofile.Profile, error) {
-	_, _ = p.profiles.LoadInitialisedProfile(context.TODO(), "default")
-	return p.profiles.LoadInitialisedProfile(context.TODO(), profile)
+	cfg, err := p.loadedConfig()
+	if err != nil {
+		return nil, err
+	}
+	return cfg.Profile(profile)
 }
 
+// GetProfileFromID returns the first profile, by name, for an account ID.
 func (p *Login) GetProfileFromID(id string) (*awsprofile.Profile, error) {
-	for _, v := range p.profiles.ProfileNames {
-		profile, _ := p.GetProfile(v)
-		if profile.ProfileType == "AWS_SSO" {
-			if id == profile.AWSConfig.SSOAccountID {
-				return profile, nil
-			}
-		} else if profile.ProfileType == "AWS_IAM" {
-			// we dont have a simple way to find out the account id
-			// we could extract the account id from the role arn but not all profiles assume a role
-			// another option is querying STS but it will probably be slow
-			continue
-		}
+	cfg, err := p.loadedConfig()
+	if err != nil {
+		return nil, err
 	}
-
-	return nil, fmt.Errorf("could not find a profile with account id %s", id)
+	return cfg.ProfileForAccount(id)
 }
 
 func (p *Login) PrintCredentials(creds *aws.Credentials) {

@@ -6,12 +6,12 @@ import (
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/awsprofile"
 	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
-	gconsole "github.com/common-fate/granted/pkg/console"
+	gconsole "github.com/fwdcloudsec/granted/pkg/console"
 	opentracing "github.com/opentracing/opentracing-go"
 )
 
 func NewConsole(profile, region, service string, url, verbose, noCache bool) *Console {
-	console := Console{
+	return &Console{
 		Profile: profile,
 		Region:  region,
 		Service: service,
@@ -19,8 +19,6 @@ func NewConsole(profile, region, service string, url, verbose, noCache bool) *Co
 		Verbose: verbose,
 		NoCache: noCache,
 	}
-
-	return &console
 }
 
 func (p *Console) Execute(ctx context.Context) error {
@@ -54,8 +52,8 @@ func (p *Console) OpenBrowser(ctx context.Context) error {
 	}
 
 	region := p.Region
-	if len(profile.AWSConfig.Region) > 0 {
-		region = profile.AWSConfig.Region
+	if r := profile.Region(); r != "" {
+		region = r
 	}
 
 	con := gconsole.AWS{
@@ -68,5 +66,5 @@ func (p *Console) OpenBrowser(ctx context.Context) error {
 		return err
 	}
 
-	return awsprofile.LaunchBrowser(session, p.Profile, "console", p.Url)
+	return awsprofile.LaunchBrowser(session, awsprofile.BrowserTarget{Container: profile.Name, Section: profile.Section}, p.Url)
 }

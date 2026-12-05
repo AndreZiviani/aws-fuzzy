@@ -1,7 +1,8 @@
 package ssm
 
 import (
-	"github.com/urfave/cli/v2"
+	"context"
+	"github.com/urfave/cli/v3"
 )
 
 type Session struct {
@@ -32,8 +33,8 @@ type Run struct {
 // flags shared by every ssm subcommand
 func commonFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use", Value: "$AWS_PROFILE", EnvVars: []string{"AWSFUZZY_PROFILE", "AWS_PROFILE"}},
-		&cli.StringFlag{Name: "region", Aliases: []string{"r"}, Usage: "What AWS region to use", Value: "us-east-1", EnvVars: []string{"AWS_REGION", "AWS_DEFAULT_REGION"}},
+		&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use", Value: "$AWS_PROFILE", Sources: cli.EnvVars("AWSFUZZY_PROFILE", "AWS_PROFILE")},
+		&cli.StringFlag{Name: "region", Aliases: []string{"r"}, Usage: "What AWS region to use", Value: "us-east-1", Sources: cli.EnvVars("AWS_REGION", "AWS_DEFAULT_REGION")},
 		&cli.StringFlag{Name: "instance", Aliases: []string{"i"}, Usage: "Target instance, by instance id, Name tag or private IP (omit to pick interactively)"},
 		&cli.BoolFlag{Name: "non-interactive", Usage: "Never open the instance picker, fail instead if the target is missing or ambiguous"},
 	}
@@ -47,14 +48,14 @@ func Command() *cli.Command {
 	command := cli.Command{
 		Name:  "ssm",
 		Usage: "Interact with EC2 instances via SSM",
-		Subcommands: []*cli.Command{
+		Commands: []*cli.Command{
 			{
 				Name:  "session",
 				Usage: "Start a session on a EC2 instance",
 				Flags: withFlags(
 					&cli.StringFlag{Name: "shell", Aliases: []string{"s"}, Value: "bash", Usage: "What shell to use on the remote instance"},
 				),
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					session := NewSession(c.String("profile"),
 						c.String("region"),
 						c.String("shell"),
@@ -62,7 +63,7 @@ func Command() *cli.Command {
 						c.Bool("non-interactive"),
 					)
 
-					return session.Execute(c.Context)
+					return session.Execute(ctx)
 				},
 			},
 			{
@@ -71,7 +72,7 @@ func Command() *cli.Command {
 				Flags: withFlags(
 					&cli.StringFlag{Name: "ports", Value: "8080:localhost:80", Usage: "Binds remote port to local, '<local port>:<remote host>:<remote port>'"},
 				),
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					pf := NewPortForward(c.String("profile"),
 						c.String("region"),
 						c.String("ports"),
@@ -79,7 +80,7 @@ func Command() *cli.Command {
 						c.Bool("non-interactive"),
 					)
 
-					return pf.Execute(c.Context)
+					return pf.Execute(ctx)
 				},
 			},
 			{
@@ -89,7 +90,7 @@ func Command() *cli.Command {
 					&cli.StringFlag{Name: "command", Aliases: []string{"c"}, Required: true, Usage: "Command to run on the remote instance"},
 					&cli.IntFlag{Name: "timeout", Value: 60, Usage: "How long to wait for the command to finish, in seconds"},
 				),
-				Action: func(c *cli.Context) error {
+				Action: func(ctx context.Context, c *cli.Command) error {
 					run := NewRun(c.String("profile"),
 						c.String("region"),
 						c.String("instance"),
@@ -98,7 +99,7 @@ func Command() *cli.Command {
 						c.Bool("non-interactive"),
 					)
 
-					return run.Execute(c.Context)
+					return run.Execute(ctx)
 				},
 			},
 		},

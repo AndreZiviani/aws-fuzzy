@@ -3,10 +3,13 @@ package sso
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/AndreZiviani/aws-fuzzy/internal/awsprofile"
 	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
+	"github.com/common-fate/clio"
 	opentracing "github.com/opentracing/opentracing-go"
 )
 
@@ -20,14 +23,13 @@ type awsCredsStdOut struct {
 	Expiration      string `json:"Expiration,omitempty"`
 }
 
-func NewCredentialProcess(profile, token string, verbose bool) *CredentialProcess {
-	cp := CredentialProcess{
+func NewCredentialProcess(profile string, target awsprofile.SSOTarget, token string, verbose bool) *CredentialProcess {
+	return &CredentialProcess{
 		Profile: profile,
+		SSO:     target,
 		MFATOTP: token,
 		Verbose: verbose,
 	}
-
-	return &cp
 }
 
 func (p *CredentialProcess) Execute(ctx context.Context) error {
@@ -41,7 +43,15 @@ func (p *CredentialProcess) Execute(ctx context.Context) error {
 	spanSso, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "ssocredentialprocesscmd")
 	defer spanSso.Finish()
 
-	login := Login{Profile: p.Profile}
+	if p.Verbose {
+		clio.SetLevelFromString("debug")
+	}
+
+	if p.SSO != (awsprofile.SSOTarget{}) && !p.SSO.Complete() {
+		return errors.New("--session, --account and --role must be given together")
+	}
+
+	login := Login{Profile: p.Profile, SSO: p.SSO, MFATOTP: p.MFATOTP}
 	creds, err := login.GetCredentials(ctx)
 	if err != nil {
 		return err
@@ -64,5 +74,4 @@ func (p *CredentialProcess) Execute(ctx context.Context) error {
 
 	fmt.Println(string(jsonOut))
 	return nil
-
 }

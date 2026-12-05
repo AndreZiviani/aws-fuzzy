@@ -1,19 +1,31 @@
 package awsprofile
 
 import (
-	"context"
 	"fmt"
 	neturl "net/url"
 	"os"
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/afconfig"
-	gassume "github.com/common-fate/granted/pkg/assume"
-	gbrowser "github.com/common-fate/granted/pkg/browser"
-	"github.com/common-fate/granted/pkg/forkprocess"
-	glauncher "github.com/common-fate/granted/pkg/launcher"
+	gbrowser "github.com/fwdcloudsec/granted/pkg/browser"
+	"github.com/fwdcloudsec/granted/pkg/forkprocess"
+	glauncher "github.com/fwdcloudsec/granted/pkg/launcher"
+	"gopkg.in/ini.v1"
 )
 
-func LaunchBrowser(url string, profile string, flow string, printOnly bool) error {
+// BrowserTarget says which browser container a URL opens in: the sso-session
+// for SSO logins, the profile for the console. Section holds the optional
+// aws_fuzzy_firefox_color and aws_fuzzy_firefox_icon keys.
+type BrowserTarget struct {
+	Container string
+	Section   *ini.Section
+}
+
+// launcher is the part of the granted launchers used here.
+type launcher interface {
+	LaunchCommand(url string, profile string) ([]string, error)
+}
+
+func LaunchBrowser(url string, target BrowserTarget, printOnly bool) error {
 	cfg, err := afconfig.NewLoadedConfig()
 	if err != nil {
 		return err
@@ -24,29 +36,9 @@ func LaunchBrowser(url string, profile string, flow string, printOnly bool) erro
 		return fmt.Errorf("default browser not configured. run `aws-fuzzy sso browser` to configure")
 	}
 
-	profiles, err := LoadProfiles()
-	if err != nil {
-		return err
-	}
-
-	p, err := profiles.LoadInitialisedProfile(context.TODO(), profile)
-	if err != nil {
-		return err
-	}
-
-	var containerName string
-	var l gassume.Launcher
+	containerName := target.Container
+	var l launcher
 	finalUrl := url
-
-	if flow == "sso" {
-		if p.AWSConfig.SSOSession != nil {
-			containerName = p.AWSConfig.SSOSession.Name
-		} else {
-			containerName = p.AWSConfig.SSOStartURL
-		}
-	} else {
-		containerName = p.Name
-	}
 
 	switch cfg.DefaultBrowser {
 	case gbrowser.ChromeKey:
@@ -74,36 +66,12 @@ func LaunchBrowser(url string, profile string, flow string, printOnly bool) erro
 			ExecutablePath: browserPath,
 		}
 
-		color := ""
-		icon := ""
-		if flow == "sso" && p.AWSConfig.SSOSession != nil {
-			s := profiles.sessions[p.AWSConfig.SSOSession.Name]
-			item, err := s.RawConfig.GetKey(cfg.AppNameConfig + "_firefox_color")
-			if err == nil {
-				// https://github.com/onebytegone/granted-containers/blob/main/src/opener/parser.ts#L14
-				// allowed values:
-				// "blue", "turquoise", "green", "yellow", "orange", "red", "pink", "purple"
-				color = item.Value()
-			}
-
-			item, err = s.RawConfig.GetKey(cfg.AppNameConfig + "_firefox_icon")
-			if err == nil {
-				// https://github.com/onebytegone/granted-containers/blob/main/src/opener/parser.ts#L14
-				// allowed values:
-				// "fingerprint", "briefcase", "dollar", "cart", "circle", "gift", "vacation", "food", "fruit", "pet", "tree", "chill"
-				icon = item.Value()
-			}
-		} else {
-			item, err := p.RawConfig.GetKey(cfg.AppNameConfig + "_firefox_color")
-			if err == nil {
-				color = item.Value()
-			}
-
-			item, err = p.RawConfig.GetKey(cfg.AppNameConfig + "_firefox_icon")
-			if err == nil {
-				icon = item.Value()
-			}
-		}
+		// https://github.com/onebytegone/granted-containers/blob/main/src/opener/parser.ts#L14
+		// allowed colors: "blue", "turquoise", "green", "yellow", "orange", "red", "pink", "purple"
+		// allowed icons: "fingerprint", "briefcase", "dollar", "cart", "circle", "gift", "vacation",
+		// "food", "fruit", "pet", "tree", "chill"
+		color := keyValue(target.Section, afconfig.KeyPrefix+"_firefox_color")
+		icon := keyValue(target.Section, afconfig.KeyPrefix+"_firefox_icon")
 
 		finalUrl = fmt.Sprintf("ext+granted-containers:name=%s&url=%s&color=%s&icon=%s", containerName, neturl.QueryEscape(url), color, icon)
 	case gbrowser.SafariKey:
