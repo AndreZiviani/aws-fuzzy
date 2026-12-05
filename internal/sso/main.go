@@ -57,8 +57,14 @@ func Command() *cli.Command {
 					&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "Enable verbose messages"},
 					&cli.BoolFlag{Name: "url", Aliases: []string{"u"}, Usage: "Only print login url"},
 					&cli.BoolFlag{Name: "no-cache", Aliases: []string{"n"}, Usage: "Dont use cached credentials"},
+					&cli.StringFlag{Name: "session", Aliases: []string{"s"}, Usage: "Log this sso-session in instead of printing credentials for a profile"},
+					&cli.BoolFlag{Name: "all", Usage: "Log every sso-session in instead of printing credentials for a profile"},
 				},
 				Action: func(c *cli.Context) error {
+					if c.IsSet("session") || c.Bool("all") {
+						l := SessionLogin{Session: c.String("session"), All: c.Bool("all"), Url: c.Bool("url")}
+						return l.Execute(c.Context)
+					}
 					login := NewLogin(c.String("profile"),
 						c.String("token"),
 						c.Bool("ask"),
@@ -185,6 +191,16 @@ func Command() *cli.Command {
 				Action: func(c *cli.Context) error {
 					p := Profiles{Session: c.String("session")}
 					return p.Execute()
+				},
+			},
+			{
+				Name:  "status",
+				Usage: "Show the stored token of each sso-session",
+				Description: "For each sso-session, shows until when the token in the keychain is valid\n" +
+					"and whether a refresh token is held. Never refreshes nor logs in.",
+				Action: func(c *cli.Context) error {
+					s := Status{}
+					return s.Execute()
 				},
 			},
 		},

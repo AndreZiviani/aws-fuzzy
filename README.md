@@ -238,6 +238,7 @@ Available commands:
   migrate             Convert profiles from the aws_fuzzy_sso_* keys to the current format
   sync                Add a profile for every IAM Identity Center role that has none
   profiles            List profiles as tab-separated name, account, role and session
+  status              Show the stored token of each sso-session
 ```
 
 ### Profile format
@@ -333,6 +334,19 @@ eval $(aws-fuzzy sso login -p prod-admin)   # export credentials
 aws-fuzzy sso console -p prod-admin         # open the console
 aws-fuzzy sso browser                       # choose the browser
 ```
+
+To log sessions in up front, for example before starting terraform, and to
+see what the keychain holds:
+
+```sh
+aws-fuzzy sso login --session corp   # or --all for every sso-session
+aws-fuzzy sso status
+SESSION  TOKEN    EXPIRES                    REFRESH TOKEN
+corp     valid    2026-12-05T18:00:00-03:00  yes
+other    none     -                          no
+```
+
+`status` only reads the keychain; it never refreshes a token nor logs in.
 
 Login tries the PKCE authorization code flow first and falls back to the
 device code flow over SSH, in containers and CI, with `-u`, or when
