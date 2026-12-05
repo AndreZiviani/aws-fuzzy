@@ -146,12 +146,11 @@ func mapResult(peerings []PeeringResult, vpcs []VPCResult) ([]opts.GraphNode, []
 	login.LoadProfiles()
 
 	var requesterAccountName, accepterAccountName string
-	var peeringStatus PeeringStatus
 
 	for _, peering := range peerings {
 
-		_ = json.Unmarshal([]byte(peering.Configuration.Status), &peeringStatus)
-		if peeringStatus.Code != "active" {
+		var peeringStatus PeeringStatus
+		if err := json.Unmarshal([]byte(peering.Configuration.Status), &peeringStatus); err != nil || peeringStatus.Code != "active" {
 			continue
 		}
 

@@ -135,19 +135,20 @@ func TestMapResultEmpty(t *testing.T) {
 	}
 }
 
-// peeringStatus is declared outside the loop in mapResult, so when a status
-// cannot be parsed the code of the previous peering is still in it.
+// A peering whose status is empty or not valid JSON is not active, whatever
+// the peering before it was.
 func TestMapResultDoesNotReuseStatusOfPreviousPeering(t *testing.T) {
-	t.Skip("known bug: a peering with an unparsable status is charted when the previous one was active, see the report on this branch")
 	useTestProfiles(t)
 
-	peerings := []PeeringResult{
-		peeringOf("pcx-1", active, ConfigVpc{VpcId: "vpc-a"}, ConfigVpc{VpcId: "vpc-b"}),
-		peeringOf("pcx-2", "", ConfigVpc{VpcId: "vpc-c"}, ConfigVpc{VpcId: "vpc-d"}),
-	}
-	_, links, _ := mapResult(peerings, nil)
-	if len(links) != 1 {
-		t.Errorf("got %d links, want 1", len(links))
+	for _, bad := range []string{"", "not json"} {
+		peerings := []PeeringResult{
+			peeringOf("pcx-1", active, ConfigVpc{VpcId: "vpc-a"}, ConfigVpc{VpcId: "vpc-b"}),
+			peeringOf("pcx-2", bad, ConfigVpc{VpcId: "vpc-c"}, ConfigVpc{VpcId: "vpc-d"}),
+		}
+		_, links, _ := mapResult(peerings, nil)
+		if len(links) != 1 {
+			t.Errorf("status %q: got %d links, want 1", bad, len(links))
+		}
 	}
 }
 
