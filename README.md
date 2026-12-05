@@ -225,22 +225,115 @@ received and warns on stderr.
 
 ## SSO
 
-Configure and login to AWS SSO and export session credentials.
-This feature uses the awesome [Granted](https://github.com/common-fate/granted) under the hood.
+Log in to AWS IAM Identity Center (SSO), cache the access token and the role
+credentials in the OS keychain, and hand credentials to the AWS CLI, SDKs and
+the other aws-fuzzy commands.
 
 ```sh
-Usage:
-  aws-fuzzy [OPTIONS] sso <command>
-
-Utilities developed to ease operation and configuration of AWS SSO.
-This is mostly imported from common-fate/granted so some log messages may display 'granted' as the application name
-
-Help Options:
-  -h, --help      Show this help message
-
 Available commands:
-  browser    Configure default browser
-  configure  Configure AWS SSO
-  console    Open AWS Console
-  login      Login to AWS
+  login               Login to AWS and print credentials as shell exports
+  console             Open AWS Console
+  browser             Configure default browser
+  credential-process  Integrate with native AWS CLI
+  migrate             Convert profiles from the aws_fuzzy_sso_* keys to the current format
+  sync                Add a profile for every IAM Identity Center role that has none
+  profiles            List profiles as tab-separated name, account, role and session
 ```
+
+### Profile format
+
+An `sso-session` uses the standard keys. A profile only needs a
+`credential_process` line that names the session, the account and the role:
+
+```ini
+[sso-session corp]
+sso_start_url = https://example.awsapps.com/start
+sso_region    = sa-east-1
+
+[profile prod-admin]
+credential_process = aws-fuzzy sso credential-process --session corp --account 111111111111 --role admin
+```
+
+The profile has no `sso_*` keys, so the AWS CLI and SDKs run aws-fuzzy instead
+of resolving SSO themselves, and `credential-process --session --account
+--role` does not look the profile up at all. The token is kept per
+`sso-session`, so two sessions may share one start URL (two identities on one
+portal). Optional browser keys on the session, such as
+`aws_fuzzy_firefox_color` and `aws_fuzzy_firefox_icon`, still apply.
+
+Other profiles keep working through `-p` in every aws-fuzzy command:
+
+- native SSO profiles (`sso_session`, `sso_account_id`, `sso_role_name`) use
+  the same keychain token as above;
+- static keys, `role_arn`/`source_profile` chains and foreign
+  `credential_process` lines are resolved by the AWS SDK. When a chain rooted
+  in static keys has an `mfa_serial`, aws-fuzzy asks for the MFA code once
+  (on stderr, or take it from `--token`), caches an MFA session for the root
+  profile and reuses it for every chain from that root;
+- `credential_process = aws-fuzzy sso credential-process --profile other`
+  wraps another profile, for example to give a tool an MFA chain with
+  keychain caching.
+
+Temporary credentials are cached in the keychain until they expire; `-n`
+ignores the cache. Concurrent invocations (terraform, several shells) wait
+on a per-session lock under `~/.aws-fuzzy/locks`, so they share one browser
+login and one token refresh.
+
+#### Listing profiles
+
+`aws-fuzzy sso profiles` prints one line per profile, sorted by name, with
+the tab-separated columns name, account, role and session, and no header. It
+reads only the AWS config and credentials files (no AWS call, no keychain),
+so shell pickers can call it every time:
+
+```sh
+profile=$(aws-fuzzy sso profiles | fzf | cut -f1)
+aws-fuzzy sso profiles --session corp   # only one sso-session
+```
+
+Role and session are filled for SSO profiles; other profiles show the account
+of their `role_arn`, if any.
+
+### Migrating from the old format
+
+Earlier versions used `aws_fuzzy_sso_*` keys on every profile and session.
+Those profiles now fail with a pointer to `migrate`, which rewrites them in
+place, keeping profile names, comments and every other section and key:
+
+```sh
+aws-fuzzy sso migrate            # print the diff
+aws-fuzzy sso migrate --write    # apply it, keeping config.bak-<timestamp>
+```
+
+Role credentials now live in their own keychain service
+(`aws-fuzzy-role-credentials`), apart from SSO tokens, so the first run after
+upgrading fetches them again. Old entries are left in the keychain.
+
+### Adding profiles for new roles
+
+`aws-fuzzy sso sync` lists the accounts and roles each `sso-session` grants
+and adds a profile for every (session, account, role) that no profile covers.
+It never renames, rewrites or removes a profile, and reports profiles whose
+role is no longer granted.
+
+```sh
+aws-fuzzy sso sync                              # print what it would add
+aws-fuzzy sso sync --session corp --write       # apply, with a backup
+aws-fuzzy sso sync --name '{session}-{account}-{role}'
+```
+
+Names default to `{account}-{role}` (account name), lowercased, with other
+characters turned into `-` and a numeric suffix when taken. `{account_id}`
+and `{session}` are also available.
+
+### Login, console and browser
+
+```sh
+eval $(aws-fuzzy sso login -p prod-admin)   # export credentials
+aws-fuzzy sso console -p prod-admin         # open the console
+aws-fuzzy sso browser                       # choose the browser
+```
+
+Login tries the PKCE authorization code flow first and falls back to the
+device code flow over SSH, in containers and CI, with `-u`, or when
+`AWS_FUZZY_USE_DEVICE_CODE=true`.
