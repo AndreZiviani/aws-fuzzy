@@ -1,0 +1,5 @@
+  Name        Private IP
+  db-replica  10.0.3.13 
+› db-primary  10.0.2.12 
+> db                 6/6
+Enter choose · Esc quit 

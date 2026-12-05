@@ -1,0 +1,10 @@
+                                                                      
+  Name          Private IP                                            
+  batch-runner  10.0.5.15   ami ami-0fedcba9876543210                 
+  cache-one     10.0.4.14   ami ami-0fedcba9876543210                 
+  web-alpha     10.0.0.10   ami ami-0fedcba9876543210                 
+  web-beta      10.0.1.11   ami ami-0fedcba9876543210                 
+  db-replica    10.0.3.13                                             
+› db-primary    10.0.2.12                                             
+> db                                                               6/6
+↑/↓ select · PgUp/PgDn page · Enter choose · Esc quit                 

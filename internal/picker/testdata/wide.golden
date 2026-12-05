@@ -1,0 +1,30 @@
+                                                                                    ┌─ web-alpha ──────────────────────────────────────────┐
+                                                                                    │Identity                                              │
+                                                                                    │Name         web-alpha                                │
+                                                                                    │Instance ID  i-0abc0000000000000                      │
+                                                                                    │Type         t3.micro                                 │
+                                                                                    │AMI          ami-0fedcba9876543210                    │
+                                                                                    │                                                      │
+                                                                                    │Network                                               │
+                                                                                    │Private IP   10.0.0.10                                │
+                                                                                    │Subnet       subnet-00000000                          │
+                                                                                    │                                                      │
+                                                                                    │Security groups                                       │
+                                                                                    │sg-00000000  default                                  │
+                                                                                    │                                                      │
+                                                                                    │Tags                                                  │
+                                                                                    │Name         web-alpha                                │
+                                                                                    │Team         storefront                               │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+  Name          Private IP  Instance ID          Type        AZ                     │                                                      │
+  batch-runner  10.0.5.15   i-0abc0000000000005  c5.2xlarge  eu-west-1a             │                                                      │
+  cache-one     10.0.4.14   i-0abc0000000000004  r6g.large   eu-west-1c             │                                                      │
+  db-replica    10.0.3.13   i-0abc0000000000003  m5.xlarge   eu-west-1b             │                                                      │
+  db-primary    10.0.2.12   i-0abc0000000000002  m5.xlarge   eu-west-1a             │                                                      │
+  web-beta      10.0.1.11   i-0abc0000000000001  t3.micro    eu-west-1b             │                                                      │
+› web-alpha     10.0.0.10   i-0abc0000000000000  t3.micro    eu-west-1a             └──────────────────────────────────────────────────────┘
+>                                                                                                                                        6/6
+↑/↓ select · PgUp/PgDn page · Shift+↑/↓ scroll details · Enter choose · Esc quit                                                            

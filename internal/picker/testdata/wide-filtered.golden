@@ -1,0 +1,30 @@
+                                                                                    ┌─ db-primary ─────────────────────────────────────────┐
+                                                                                    │Identity                                              │
+                                                                                    │Name         db-primary                               │
+                                                                                    │Instance ID  i-0abc0000000000002                      │
+                                                                                    │Type         m5.xlarge                                │
+                                                                                    │AMI          ami-0fedcba9876543210                    │
+                                                                                    │                                                      │
+                                                                                    │Network                                               │
+                                                                                    │Private IP   10.0.2.12                                │
+                                                                                    │Subnet       subnet-00000002                          │
+                                                                                    │                                                      │
+                                                                                    │Security groups                                       │
+                                                                                    │sg-00000002  default                                  │
+                                                                                    │                                                      │
+                                                                                    │Tags                                                  │
+                                                                                    │Name         db-primary                               │
+                                                                                    │Team         payments                                 │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+                                                                                    │                                                      │
+  Name          Private IP  Instance ID          Type                               │                                                      │
+  db-replica    10.0.3.13   i-0abc0000000000003  m5.xlarge   tag Team=payments      │                                                      │
+› db-primary    10.0.2.12   i-0abc0000000000002  m5.xlarge   tag Team=payments      └──────────────────────────────────────────────────────┘
+> payments                                                                                                                               2/6
+↑/↓ select · PgUp/PgDn page · Shift+↑/↓ scroll details · Enter choose · Esc quit                                                            
