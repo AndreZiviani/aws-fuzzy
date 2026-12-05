@@ -10,16 +10,13 @@ import (
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/common"
 	"github.com/AndreZiviani/aws-fuzzy/internal/sso"
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/AndreZiviani/aws-fuzzy/internal/vpc"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/config"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/networkmanager"
-	opentracing "github.com/opentracing/opentracing-go"
 
-	//"github.com/opentracing/opentracing-go/log"
 	"github.com/go-echarts/go-echarts/v2/charts"
 	"github.com/go-echarts/go-echarts/v2/opts"
 )
@@ -169,9 +166,6 @@ func mapRegistrations(tgs []*vpc.DescribeTGRegistrationsOutput) *opts.TreeData {
 }
 
 func NetworkManager(ctx context.Context, p *NM) ([]opts.TreeData, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "networkmanager")
-	defer span.Finish()
-
 	login := sso.Login{Profile: p.Profile}
 	login.LoadProfiles()
 
@@ -259,16 +253,6 @@ func NetworkManager(ctx context.Context, p *NM) ([]opts.TreeData, error) {
 }
 
 func (p *NM) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		fmt.Printf("failed to initialize tracing, %s\n", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	span, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "chart")
-	defer span.Finish()
-
 	tree, err := NetworkManager(ctx, p)
 
 	if err != nil {

@@ -7,10 +7,8 @@ import (
 	"strings"
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/ssm_plugin"
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsssm "github.com/aws/aws-sdk-go-v2/service/ssm"
-	opentracing "github.com/opentracing/opentracing-go"
 )
 
 func NewPortForward(profile, region, ports, instance string, nonInteractive bool) *PortForward {
@@ -26,9 +24,6 @@ func NewPortForward(profile, region, ports, instance string, nonInteractive bool
 }
 
 func (p *PortForward) DoPortForward(ctx context.Context, cfg aws.Config, id, local, host, remote string) error {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "ssmportforward")
-	defer span.Finish()
-
 	docName := docPortForwardRemoteHost
 	input := &awsssm.StartSessionInput{
 		DocumentName: &docName,
@@ -88,15 +83,6 @@ func (p *PortForward) DoPortForward(ctx context.Context, cfg aws.Config, id, loc
 }
 
 func (p *PortForward) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		fmt.Printf("failed to initialize tracing, %s\n", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	span, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "ssm")
-
 	ports := strings.Split(p.Ports, ":")
 	if len(ports) != 3 {
 		return fmt.Errorf("invalid --ports %q, expected '<local port>:<remote host>:<remote port>'", p.Ports)
@@ -115,8 +101,6 @@ func (p *PortForward) Execute(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-
-	span.Finish()
 
 	return p.DoPortForward(ctx, cfg, aws.ToString(instance.InstanceId), ports[0], ports[1], ports[2])
 }

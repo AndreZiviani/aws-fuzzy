@@ -9,7 +9,6 @@ import (
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/common"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	opentracing "github.com/opentracing/opentracing-go"
 )
 
 var instanceIDPattern = regexp.MustCompile(`^i-[0-9a-f]+$`)
@@ -70,9 +69,6 @@ func validateTarget(query string, noTui bool) error {
 // With noTui set, anything that would open the picker is an error instead, so
 // the command can never block in a script.
 func resolveInstance(ctx context.Context, cfg aws.Config, query string, noTui bool) (*Instance, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "ssmresolveinstance")
-	defer span.Finish()
-
 	if err := validateTarget(query, noTui); err != nil {
 		return nil, err
 	}

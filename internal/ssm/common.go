@@ -11,8 +11,6 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	awsssm "github.com/aws/aws-sdk-go-v2/service/ssm"
 	awsssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
-	opentracing "github.com/opentracing/opentracing-go"
-	"github.com/opentracing/opentracing-go/log"
 )
 
 const (
@@ -38,9 +36,6 @@ func newConfig(ctx context.Context, profile, region string) (aws.Config, error) 
 // reachable. When instanceIDs is non-empty the SSM lookup is narrowed to those
 // instances instead of enumerating every managed instance in the account.
 func GetInstances(ctx context.Context, cfg aws.Config, instanceIDs []string) (*ec2.DescribeInstancesOutput, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "ssmgetinstances")
-	defer span.Finish()
-
 	filters := []awsssmtypes.InstanceInformationStringFilter{
 		{
 			Key:    aws.String("PingStatus"),
@@ -81,9 +76,6 @@ func GetInstances(ctx context.Context, cfg aws.Config, instanceIDs []string) (*e
 		return &ec2.DescribeInstancesOutput{}, nil
 	}
 
-	spanDescribeInstances, ctx := opentracing.StartSpanFromContext(ctx, "ec2getinstances")
-	defer spanDescribeInstances.Finish()
-
 	ec2client := ec2.NewFromConfig(cfg)
 
 	// TODO: paginate if instance list is big
@@ -102,11 +94,6 @@ func GetInstances(ctx context.Context, cfg aws.Config, instanceIDs []string) (*e
 		fmt.Printf("failed to describe instances, %s\n", err)
 		return nil, err
 	}
-
-	spanDescribeInstances.SetTag("service", "ssm")
-	spanDescribeInstances.LogFields(
-		log.String("event", "describe instances"),
-	)
 
 	return instances, nil
 }

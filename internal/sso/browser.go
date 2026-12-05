@@ -8,11 +8,9 @@ import (
 
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/AndreZiviani/aws-fuzzy/internal/afconfig"
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/common-fate/clio"
 	gbrowser "github.com/fwdcloudsec/granted/pkg/browser"
 	"github.com/fwdcloudsec/granted/pkg/testable"
-	opentracing "github.com/opentracing/opentracing-go"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
@@ -28,16 +26,6 @@ func NewBrowser(browser string, ssoBrowser string, verbose bool) *Browser {
 }
 
 func (p *Browser) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		fmt.Printf("failed to initialize tracing, %s\n", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	spanSso, _ := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "ssobrowsercmd")
-	defer spanSso.Finish()
-
 	withStdio := survey.WithStdio(os.Stdin, os.Stderr, os.Stderr)
 	browser := p.Browser
 	ssoBrowser := p.SSOBrowser

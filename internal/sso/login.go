@@ -7,10 +7,8 @@ import (
 	"os"
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/awsprofile"
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/common-fate/clio"
-	opentracing "github.com/opentracing/opentracing-go"
 )
 
 func NewLogin(profile, token string, ask, verbose, url, noCache bool) *Login {
@@ -38,16 +36,6 @@ func (p *Login) loadedConfig() (*awsprofile.Config, error) {
 }
 
 func (p *Login) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		return fmt.Errorf("failed to initialize tracing, %s", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	spanSso, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "ssologincmd")
-	defer spanSso.Finish()
-
 	if p.Verbose {
 		clio.SetLevelFromString("debug")
 	}
@@ -97,9 +85,6 @@ func (p *Login) resolver() (*awsprofile.Resolver, error) {
 // GetCredentials returns credentials for p.Profile, or for p.SSO when it is
 // set, from the keychain cache when they are still valid.
 func (p *Login) GetCredentials(ctx context.Context) (*aws.Credentials, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "ssorolecreds")
-	defer span.Finish()
-
 	r, err := p.resolver()
 	if err != nil {
 		return nil, err
