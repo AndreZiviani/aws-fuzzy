@@ -1,0 +1,12 @@
+┌────────────────────────────┐┌────────────────────────────┐
+│batch-runner (10.0.0.15)    ││Name: web-alpha             │
+│cache-one (10.0.0.14)       ││InstanceId: i-              │
+│db-replica (10.0.0.13)      ││00000000000000000           │
+│db-primary (10.0.0.12)      ││PrivateIp: 10.0.0.10        │
+│web-beta (10.0.0.11)        ││InstanceType: t3.micro      │
+│web-alpha (10.0.0.10)       ││Tags:                       │
+│                            ││  - Name: web-alpha         │
+│                            ││  - Team: example           │
+│                            ││Vpc: vpc-00000001           │
+└────────────────────────────┘└────────────────────────────┘
+>:                                                          

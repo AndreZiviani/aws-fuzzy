@@ -1,0 +1,12 @@
+┌────────────────────────────┐╔════════════════════════════╗
+│batch-runner (10.0.0.15)    │║Name: db-primary            ║
+│web-alpha (10.0.0.10)       │║InstanceId: i-              ║
+│web-beta (10.0.0.11)        │║00000000000000002           ║
+│db-replica (10.0.0.13)      │║PrivateIp: 10.0.0.12        ║
+│db-primary (10.0.0.12)      │║InstanceType: t3.micro      ║
+│                            │║Tags:                       ║
+│                            │║  - Name: db-primary        ║
+│                            │║  - Team: example           ║
+│                            │║Vpc: vpc-00000001           ║
+└────────────────────────────┘╚════════════════════════════╝
+>: db                                                       
