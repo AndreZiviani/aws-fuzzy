@@ -44,22 +44,40 @@ func (p *Config) Execute(ctx context.Context) error {
 // Pretty print json output
 func (p *Config) Print(slices []string) error {
 
+	pretty := prettyResults(slices)
+
+	if p.Pager {
+		// less
+		cmd := exec.Command("less")
+		cmd.Stdin = strings.NewReader(pretty)
+		cmd.Stdout = os.Stdout
+		return cmd.Run()
+	}
+
+	fmt.Printf("%s\n", pretty)
+	return nil
+}
+
+// prettyResults joins the JSON documents returned by AWS Config into one
+// indented JSON array.
+func prettyResults(slices []string) string {
 	var prettyJSON bytes.Buffer
 
 	tmp := strings.Join(slices[:], ",")
 	tmp = fmt.Sprintf("[%s]", tmp)
 	_ = json.Indent(&prettyJSON, []byte(tmp), "", "  ")
 
-	if p.Pager {
-		// less
-		cmd := exec.Command("less")
-		cmd.Stdin = strings.NewReader(prettyJSON.String())
-		cmd.Stdout = os.Stdout
-		return cmd.Run()
-	}
+	return prettyJSON.String()
+}
 
-	fmt.Printf("%s\n", prettyJSON.String())
-	return nil
+// buildQuery assembles the AWS Config select expression. accountFilter is
+// either empty or a clause starting with " AND ".
+func buildQuery(selectFilter, service, serviceType, filter, accountFilter string) string {
+	where := fmt.Sprintf("resourceType like 'AWS::%s::%s'", service, serviceType)
+	if filter != "" {
+		where += fmt.Sprintf(" and %s", filter)
+	}
+	return fmt.Sprintf("SELECT %s WHERE %s %s", selectFilter, where, accountFilter)
 }
 
 func (p *Config) QueryConfig(ctx context.Context) ([]string, error) {
@@ -103,11 +121,7 @@ func (p *Config) QueryConfig(ctx context.Context) ([]string, error) {
 		accountFilter = fmt.Sprintf(" AND accountId like '%s'", account.AccountID())
 	}
 
-	filter := fmt.Sprintf("resourceType like 'AWS::%s::%s'", p.Service, p.Type)
-	if p.Filter != "" {
-		filter += fmt.Sprintf(" and %s", p.Filter)
-	}
-	query := fmt.Sprintf("SELECT %s WHERE %s %s", p.Select, filter, accountFilter)
+	query := buildQuery(p.Select, p.Service, p.Type, p.Filter, accountFilter)
 
 	configPag := awsconfig.NewSelectAggregateResourceConfigPaginator(
 		configclient,
