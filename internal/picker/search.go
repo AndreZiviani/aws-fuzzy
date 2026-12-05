@@ -30,6 +30,9 @@ type index struct {
 	cellTitle []string
 }
 
+// foldCase lower-cases s one rune for one rune.
+func foldCase(s string) string { return strings.Map(unicode.ToLower, s) }
+
 // clean makes s fit on one line: control characters become spaces.
 func clean(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -40,9 +43,23 @@ func clean(s string) string {
 	}, s))
 }
 
+// unlocked reports whether one of the prefixes is in the set of prefixes the
+// current filter starts.
+func unlocked(prefixes []string, active map[string]bool) bool {
+	for _, p := range prefixes {
+		if active[strings.ToLower(p)] {
+			return true
+		}
+	}
+
+	return false
+}
+
 // buildIndex lays the item out as search text: the cells first, in column
-// order, then every details field that is not just a copy of a cell.
-func buildIndex(cols []Column, it Item) index {
+// order, then the details fields that are not a copy of a cell and that take
+// part in the search. Identifiers (Field.IDPrefixes) are left out unless one
+// of their prefixes is in active.
+func buildIndex(cols []Column, it Item, active map[string]bool) index {
 	ix := index{
 		cellSeg:  make([]int, len(cols)),
 		fieldSeg: map[[2]int]int{},
@@ -79,13 +96,23 @@ func buildIndex(cols []Column, it Item) index {
 
 	for g, grp := range it.Groups {
 		for f, fl := range grp.Fields {
-			if fl.Col != "" {
+			if fl.Col != "" || fl.NoSearch {
 				continue
 			}
 
 			key, val := clean(fl.Key), clean(fl.Value)
+			keyValue := fl.KeyValue
+
+			if len(fl.IDPrefixes) > 0 && !unlocked(fl.IDPrefixes, active) {
+				if !keyValue {
+					continue
+				}
+				// the key is the identifier: only the value is searched
+				keyValue = false
+			}
+
 			text, keyLen := val, 0
-			if fl.KeyValue {
+			if keyValue {
 				text, keyLen = key+"="+val, utf8.RuneCountInString(key)
 			}
 
@@ -94,7 +121,7 @@ func buildIndex(cols []Column, it Item) index {
 				hint = strings.ToLower(key) + " " + val
 			}
 
-			if i := add(text, seg{cell: -1, group: g, field: f, keyValue: fl.KeyValue, keyLen: keyLen, hint: clean(hint)}); i >= 0 {
+			if i := add(text, seg{cell: -1, group: g, field: f, keyValue: keyValue, keyLen: keyLen, hint: clean(hint)}); i >= 0 {
 				ix.fieldSeg[[2]int{g, f}] = i
 			}
 		}

@@ -80,19 +80,19 @@ func Item(i ec2types.Instance) picker.Item {
 			{Key: "Name", Value: name, Col: colName},
 			{Key: "Instance ID", Value: aws.ToString(i.InstanceId), Col: colID},
 			{Key: "Type", Value: string(i.InstanceType), Col: colType},
-			{Key: "State", Value: state},
-			{Key: "Lifecycle", Value: lifecycle},
+			{Key: "State", Value: state, NoSearch: true},
+			{Key: "Lifecycle", Value: lifecycle, NoSearch: true},
 			{Key: "Zone", Value: zone, Col: colZone},
-			{Key: "AMI", Value: aws.ToString(i.ImageId)},
-			{Key: "Key pair", Value: aws.ToString(i.KeyName)},
+			{Key: "AMI", Value: aws.ToString(i.ImageId), IDPrefixes: []string{"ami-"}},
+			{Key: "Key pair", Value: aws.ToString(i.KeyName), NoSearch: true},
 		})},
 		{Name: "Network", Fields: nonEmpty(append([]picker.Field{
 			{Key: "Private IP", Value: aws.ToString(i.PrivateIpAddress), Col: colIP},
-			{Key: "Private DNS", Value: aws.ToString(i.PrivateDnsName), Hint: "private dns " + aws.ToString(i.PrivateDnsName)},
+			{Key: "Private DNS", Value: aws.ToString(i.PrivateDnsName), NoSearch: true},
 			{Key: "Public IP", Value: aws.ToString(i.PublicIpAddress)},
-			{Key: "Public DNS", Value: aws.ToString(i.PublicDnsName), Hint: "public dns " + aws.ToString(i.PublicDnsName)},
-			{Key: "VPC", Value: vpc},
-			{Key: "Subnet", Value: aws.ToString(i.SubnetId)},
+			{Key: "Public DNS", Value: aws.ToString(i.PublicDnsName), NoSearch: true},
+			{Key: "VPC", Value: vpc, IDPrefixes: []string{"vpc-"}},
+			{Key: "Subnet", Value: aws.ToString(i.SubnetId), IDPrefixes: []string{"subnet-"}},
 		}, interfaces(i)...))},
 		{Name: "Storage", Fields: nonEmpty(volumes(i))},
 		{Name: "Security groups", Fields: securityGroups(i)},
@@ -135,7 +135,7 @@ func interfaces(i ec2types.Instance) []picker.Field {
 	for _, n := range i.NetworkInterfaces {
 		id := aws.ToString(n.NetworkInterfaceId)
 		value := strings.TrimSpace(aws.ToString(n.PrivateIpAddress) + " " + id)
-		out = append(out, picker.Field{Key: "Interface", Value: value, Hint: "interface " + value})
+		out = append(out, picker.Field{Key: "Interface", Value: value, Hint: "interface " + value, IDPrefixes: []string{"eni-"}})
 	}
 
 	return out
@@ -150,9 +150,10 @@ func volumes(i ec2types.Instance) []picker.Field {
 		}
 		device := aws.ToString(b.DeviceName)
 		out = append(out, picker.Field{
-			Key:   "Volume",
-			Value: strings.TrimSpace(*b.Ebs.VolumeId + " " + device),
-			Hint:  "volume " + *b.Ebs.VolumeId,
+			Key:        "Volume",
+			Value:      strings.TrimSpace(*b.Ebs.VolumeId + " " + device),
+			Hint:       "volume " + *b.Ebs.VolumeId,
+			IDPrefixes: []string{"vol-"},
 		})
 	}
 
@@ -164,7 +165,7 @@ func securityGroups(i ec2types.Instance) []picker.Field {
 
 	for _, s := range i.SecurityGroups {
 		id, name := aws.ToString(s.GroupId), aws.ToString(s.GroupName)
-		out = append(out, picker.Field{Key: id, Value: name, KeyValue: true, Hint: fmt.Sprintf("sg %s %s", id, name)})
+		out = append(out, picker.Field{Key: id, Value: name, KeyValue: true, Hint: fmt.Sprintf("sg %s %s", id, name), IDPrefixes: []string{"sg-"}})
 	}
 
 	return out
