@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,18 +16,58 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files")
 
-// fixtureEntries returns made-up instances: names, IDs and addresses do not
-// belong to anything real.
-func fixtureEntries() []Entry {
-	names := []string{"web-alpha", "web-beta", "db-primary", "db-replica", "cache-one", "batch-runner"}
-	out := make([]Entry, 0, len(names))
+func fixtureColumns() []Column {
+	return []Column{
+		{Title: "Name", Max: 32, Required: true},
+		{Title: "Private IP", Required: true},
+		{Title: "Instance ID", Max: 0},
+		{Title: "Type"},
+		{Title: "AZ"},
+	}
+}
 
-	for i, n := range names {
-		ip := fmt.Sprintf("10.0.0.%d", i+10)
-		out = append(out, Entry{
-			Line: fmt.Sprintf("%s (%s)", n, ip),
-			Details: fmt.Sprintf("Name: %s\nInstanceId: i-0000000000000%04d\nPrivateIp: %s\nInstanceType: t3.micro\nTags:\n  - Name: %s\n  - Team: example\nVpc: vpc-00000001\n",
-				n, i, ip, n),
+// fixtureItems returns made-up instances: names, IDs and addresses do not
+// belong to anything real.
+func fixtureItems() []Item {
+	type inst struct{ name, typ, az, team string }
+
+	data := []inst{
+		{"web-alpha", "t3.micro", "eu-west-1a", "storefront"},
+		{"web-beta", "t3.micro", "eu-west-1b", "storefront"},
+		{"db-primary", "m5.xlarge", "eu-west-1a", "payments"},
+		{"db-replica", "m5.xlarge", "eu-west-1b", "payments"},
+		{"cache-one", "r6g.large", "eu-west-1c", "platform"},
+		{"batch-runner", "c5.2xlarge", "eu-west-1a", "platform"},
+	}
+
+	out := make([]Item, 0, len(data))
+
+	for i, d := range data {
+		id := fmt.Sprintf("i-0abc%013d", i)
+		ip := fmt.Sprintf("10.0.%d.%d", i, 10+i)
+
+		out = append(out, Item{
+			Title: d.name,
+			Cells: []string{d.name, ip, id, d.typ, d.az},
+			Groups: []Group{
+				{Name: "Identity", Fields: []Field{
+					{Key: "Name", Value: d.name, Col: "Name"},
+					{Key: "Instance ID", Value: id, Col: "Instance ID"},
+					{Key: "Type", Value: d.typ, Col: "Type"},
+					{Key: "AMI", Value: "ami-0fedcba9876543210"},
+				}},
+				{Name: "Network", Fields: []Field{
+					{Key: "Private IP", Value: ip, Col: "Private IP"},
+					{Key: "Subnet", Value: fmt.Sprintf("subnet-%08d", i)},
+				}},
+				{Name: "Security groups", Fields: []Field{
+					{Key: "sg-0000000" + fmt.Sprint(i), Value: "default", KeyValue: true, Hint: "sg default"},
+				}},
+				{Name: "Tags", Fields: []Field{
+					{Key: "Name", Value: d.name, KeyValue: true, Hint: "tag Name=" + d.name},
+					{Key: "Team", Value: d.team, KeyValue: true, Hint: "tag Team=" + d.team},
+				}},
+			},
 		})
 	}
 
@@ -41,7 +82,9 @@ type drive struct {
 }
 
 func newDrive(t *testing.T, w, h int) *drive {
-	d := &drive{t: t, m: newModel(fixtureEntries())}
+	t.Helper()
+
+	d := &drive{t: t, m: newModel(fixtureColumns(), fixtureItems())}
 	d.send(tea.WindowSizeMsg{Width: w, Height: h})
 
 	return d
@@ -76,470 +119,708 @@ func (d *drive) typ(s string) {
 	}
 }
 
+var named = map[string]tea.KeyPressMsg{
+	"tab":        {Code: tea.KeyTab},
+	"shift+tab":  {Code: tea.KeyTab, Mod: tea.ModShift},
+	"enter":      {Code: tea.KeyEnter},
+	"esc":        {Code: tea.KeyEscape},
+	"up":         {Code: tea.KeyUp},
+	"down":       {Code: tea.KeyDown},
+	"shift+up":   {Code: tea.KeyUp, Mod: tea.ModShift},
+	"shift+down": {Code: tea.KeyDown, Mod: tea.ModShift},
+	"pgup":       {Code: tea.KeyPgUp},
+	"pgdown":     {Code: tea.KeyPgDown},
+	"backspace":  {Code: tea.KeyBackspace},
+	"ctrl+c":     {Code: 'c', Mod: tea.ModCtrl},
+	"ctrl+p":     {Code: 'p', Mod: tea.ModCtrl},
+	"ctrl+n":     {Code: 'n', Mod: tea.ModCtrl},
+	"ctrl+k":     {Code: 'k', Mod: tea.ModCtrl},
+	"ctrl+j":     {Code: 'j', Mod: tea.ModCtrl},
+	"ctrl+u":     {Code: 'u', Mod: tea.ModCtrl},
+	"ctrl+d":     {Code: 'd', Mod: tea.ModCtrl},
+}
+
 func key(name string) tea.KeyPressMsg {
-	switch name {
-	case "tab":
-		return tea.KeyPressMsg{Code: tea.KeyTab}
-	case "shift+tab":
-		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
-	case "enter":
-		return tea.KeyPressMsg{Code: tea.KeyEnter}
-	case "up":
-		return tea.KeyPressMsg{Code: tea.KeyUp}
-	case "down":
-		return tea.KeyPressMsg{Code: tea.KeyDown}
-	case "left":
-		return tea.KeyPressMsg{Code: tea.KeyLeft}
-	case "right":
-		return tea.KeyPressMsg{Code: tea.KeyRight}
-	case "home":
-		return tea.KeyPressMsg{Code: tea.KeyHome}
-	case "end":
-		return tea.KeyPressMsg{Code: tea.KeyEnd}
-	case "pgup":
-		return tea.KeyPressMsg{Code: tea.KeyPgUp}
-	case "pgdown":
-		return tea.KeyPressMsg{Code: tea.KeyPgDown}
-	case "ctrl+c":
-		return tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+	if k, ok := named[name]; ok {
+		return k
 	}
 
-	r := []rune(name)
-	if len(r) != 1 {
-		panic("unknown key " + name)
-	}
-
-	return tea.KeyPressMsg{Code: r[0], Text: name}
+	return tea.KeyPressMsg{Code: []rune(name)[0], Text: name}
 }
 
-// selectedLine returns the list line of the selected row.
-func (d *drive) selectedLine() string {
-	return d.m.entries[d.m.rows[d.m.cur].entry].Line
+func (d *drive) selected() string {
+	return d.m.items[d.m.rows[d.m.cur].item].Cells[0]
 }
+
+func (d *drive) plain() string { return ansi.Strip(d.m.View().Content) }
 
 func TestKeyNames(t *testing.T) {
 	// the helper builds what the real key parser would produce
-	for _, k := range []string{"tab", "shift+tab", "enter", "up", "down", "ctrl+c", "g", "G"} {
-		if got := key(k).String(); got != k {
-			t.Errorf("key(%q).String() = %q", k, got)
+	for name, k := range named {
+		if got := k.String(); got != name {
+			t.Errorf("%q builds a key that reads %q", name, got)
 		}
 	}
 }
 
 func TestInitialState(t *testing.T) {
-	d := newDrive(t, 80, 20)
-
-	if d.m.focus != paneInput {
-		t.Errorf("initial focus = %v, want input", d.m.focus)
-	}
+	d := newDrive(t, 140, 30)
 
 	if len(d.m.rows) != 6 {
 		t.Fatalf("rows = %d, want 6", len(d.m.rows))
 	}
 
-	// the list is filled in reverse: the first instance is the bottom row and
-	// it starts selected
-	if d.m.cur != 5 {
-		t.Errorf("selected row = %d, want 5 (bottom)", d.m.cur)
-	}
-
-	if got := d.selectedLine(); got != "web-alpha (10.0.0.10)" {
-		t.Errorf("selected = %q", got)
-	}
-
-	if got := d.m.entries[d.m.rows[0].entry].Line; !strings.HasPrefix(got, "batch-runner") {
-		t.Errorf("top row = %q, want the last instance", got)
+	// the list is filled in reverse: the first item is the bottom row and it
+	// starts selected
+	if d.m.cur != 5 || d.selected() != "web-alpha" {
+		t.Errorf("selected row %d %q, want the bottom row web-alpha", d.m.cur, d.selected())
 	}
 
 	d.press("enter")
 	if !d.quit || d.m.chosen != 0 {
-		t.Errorf("enter: quit=%v chosen=%d, want quit with entry 0", d.quit, d.m.chosen)
+		t.Errorf("enter: quit=%v chosen=%d, want quit with item 0", d.quit, d.m.chosen)
 	}
 }
 
 func TestAbort(t *testing.T) {
-	d := newDrive(t, 80, 20)
-	d.press("ctrl+c")
+	for _, k := range []string{"esc", "ctrl+c"} {
+		d := newDrive(t, 140, 30)
+		d.typ("db")
+		d.press(k)
 
-	if !d.quit || d.m.chosen != -1 {
-		t.Errorf("quit=%v chosen=%d, want quit with nothing chosen", d.quit, d.m.chosen)
+		if !d.quit || d.m.chosen != -1 {
+			t.Errorf("%s: quit=%v chosen=%d, want quit with nothing chosen", k, d.quit, d.m.chosen)
+		}
 	}
 }
 
-func TestAbortFromEveryPane(t *testing.T) {
-	for _, tabs := range []int{0, 1, 2} {
-		d := newDrive(t, 80, 20)
-		for i := 0; i < tabs; i++ {
-			d.press("tab")
-		}
-		d.press("ctrl+c")
+func TestTypingAlwaysGoesToTheFilter(t *testing.T) {
+	d := newDrive(t, 140, 30)
 
-		if !d.quit || d.m.chosen != -1 {
-			t.Errorf("after %d tabs: quit=%v chosen=%d", tabs, d.quit, d.m.chosen)
-		}
+	// Tab is unbound: it neither moves a focus nor edits the filter
+	d.press("tab", "shift+tab")
+	d.typ("db")
+	d.press("tab")
+	d.typ("-r")
+
+	if v := d.m.input.Value(); v != "db-r" {
+		t.Errorf("filter = %q, want db-r", v)
 	}
 }
 
 func TestFilterSelectsBestMatchAtBottom(t *testing.T) {
-	d := newDrive(t, 80, 20)
+	d := newDrive(t, 140, 30)
 	d.typ("db")
 
-	if n := len(d.m.rows); n < 2 {
-		t.Fatalf("rows = %d, want at least the two db instances", n)
+	if len(d.m.rows) < 2 {
+		t.Fatalf("rows = %d, want at least the two db instances", len(d.m.rows))
 	}
 
 	if d.m.cur != len(d.m.rows)-1 {
-		t.Errorf("selected row = %d, want the bottom row %d", d.m.cur, len(d.m.rows)-1)
+		t.Errorf("selected row %d, want the bottom row %d", d.m.cur, len(d.m.rows)-1)
 	}
 
-	if got := d.selectedLine(); !strings.HasPrefix(got, "db-") {
+	if got := d.selected(); !strings.HasPrefix(got, "db-") {
 		t.Errorf("best match = %q, want a db instance", got)
 	}
 
 	d.press("enter")
-	if !strings.HasPrefix(d.m.entries[d.m.chosen].Line, "db-") {
-		t.Errorf("chosen = %q", d.m.entries[d.m.chosen].Line)
-	}
-}
-
-func TestFilterHighlightsDetailsOnly(t *testing.T) {
-	d := newDrive(t, 80, 20)
-	d.typ("replica")
-
-	row := d.m.rows[d.m.cur]
-	if !strings.Contains(row.details, "\x1b[") {
-		t.Errorf("filtered details carry no highlight: %q", row.details)
-	}
-
-	if ansi.Strip(row.details) != d.m.entries[row.entry].Details[:len(ansi.Strip(row.details))] {
-		t.Errorf("highlighting changed the text: %q", ansi.Strip(row.details))
-	}
-
-	if strings.Contains(d.m.entries[row.entry].Line, "\x1b[") {
-		t.Errorf("the list line must stay plain")
+	if !strings.HasPrefix(d.m.items[d.m.chosen].Cells[0], "db-") {
+		t.Errorf("chosen = %q", d.m.items[d.m.chosen].Cells[0])
 	}
 }
 
 func TestFilterNoMatch(t *testing.T) {
-	d := newDrive(t, 80, 20)
+	d := newDrive(t, 140, 30)
 	d.typ("zzzzzzzz")
 
 	if len(d.m.rows) != 0 {
 		t.Fatalf("rows = %d, want none", len(d.m.rows))
 	}
 
-	// nothing to choose: Enter must not return an instance
 	d.press("enter")
 	if d.quit || d.m.chosen != -1 {
 		t.Errorf("enter on an empty list: quit=%v chosen=%d", d.quit, d.m.chosen)
 	}
 
-	// arrows on an empty list must not panic
-	d.press("up", "down", "tab", "end", "home", "pgdown")
-}
+	// movement on an empty list must not panic
+	d.press("up", "down", "ctrl+p", "ctrl+n", "pgup", "pgdown", "shift+up", "ctrl+d")
 
-func TestUpDownWrapAround(t *testing.T) {
-	d := newDrive(t, 80, 20)
-
-	d.press("down") // bottom row wraps to the top
-	if d.m.cur != 0 {
-		t.Errorf("down from the bottom: row %d, want 0", d.m.cur)
-	}
-
-	d.press("up") // top row wraps to the bottom
-	if d.m.cur != 5 {
-		t.Errorf("up from the top: row %d, want 5", d.m.cur)
-	}
-
-	d.press("up")
-	if d.m.cur != 4 || d.selectedLine() != "web-beta (10.0.0.11)" {
-		t.Errorf("up: row %d %q", d.m.cur, d.selectedLine())
+	if !strings.Contains(d.plain(), "no matches") || !strings.Contains(d.plain(), "0/6") {
+		t.Errorf("an empty result must say so:\n%s", d.plain())
 	}
 }
 
-func TestUpDownMoveListFromInputAndFromList(t *testing.T) {
-	d := newDrive(t, 80, 20)
-	d.press("up")
-	fromInput := d.m.cur
-
-	d = newDrive(t, 80, 20)
-	d.press("tab", "up")
-
-	if d.m.cur != fromInput {
-		t.Errorf("up from list pane: row %d, from input pane: row %d", d.m.cur, fromInput)
-	}
-}
-
-func TestFocusCycle(t *testing.T) {
-	d := newDrive(t, 80, 20)
-
-	want := []pane{paneList, paneDetails, paneInput, paneList}
-	for i, w := range want {
-		d.press("tab")
-		if d.m.focus != w {
-			t.Fatalf("tab %d: focus %v, want %v", i+1, d.m.focus, w)
-		}
-	}
-
-	d.press("shift+tab")
-	if d.m.focus != paneInput {
-		t.Errorf("shift+tab from list: focus %v, want input", d.m.focus)
-	}
-
-	d.press("shift+tab")
-	if d.m.focus != paneDetails {
-		t.Errorf("shift+tab from input: focus %v, want details", d.m.focus)
-	}
-
-	d.press("shift+tab")
-	if d.m.focus != paneList {
-		t.Errorf("shift+tab from details: focus %v, want list", d.m.focus)
-	}
-}
-
-func TestTypingOnlyReachesInputWhenFocused(t *testing.T) {
-	d := newDrive(t, 80, 20)
-	d.press("tab")
+func TestClearingTheFilterRestoresTheList(t *testing.T) {
+	d := newDrive(t, 140, 30)
 	d.typ("db")
+	d.press("backspace", "backspace")
 
-	if v := d.m.input.Value(); v != "" {
-		t.Errorf("input = %q while the list had focus", v)
-	}
-
-	d.press("tab", "tab")
-	d.typ("db")
-	if v := d.m.input.Value(); v != "db" {
-		t.Errorf("input = %q, want db", v)
+	if len(d.m.rows) != 6 || d.selected() != "web-alpha" {
+		t.Errorf("%d rows, selected %q", len(d.m.rows), d.selected())
 	}
 }
 
-func TestEnterSelectsFromAnyPane(t *testing.T) {
-	for tabs := 0; tabs < 3; tabs++ {
-		d := newDrive(t, 80, 20)
-		d.press("up")
-		for i := 0; i < tabs; i++ {
-			d.press("tab")
-		}
-		d.press("enter")
+func TestSelectionKeys(t *testing.T) {
+	up := []string{"up", "ctrl+p", "ctrl+k"}
+	down := []string{"down", "ctrl+n", "ctrl+j"}
 
-		if !d.quit || d.m.chosen != 1 {
-			t.Errorf("after %d tabs: quit=%v chosen=%d, want entry 1", tabs, d.quit, d.m.chosen)
+	for _, k := range up {
+		d := newDrive(t, 140, 30)
+		d.press(k)
+		if d.m.cur != 4 || d.selected() != "web-beta" {
+			t.Errorf("%s: row %d %q, want row 4 web-beta", k, d.m.cur, d.selected())
+		}
+	}
+
+	for _, k := range down {
+		d := newDrive(t, 140, 30)
+		d.press(k) // the bottom row wraps to the top
+		if d.m.cur != 0 {
+			t.Errorf("%s from the bottom: row %d, want 0", k, d.m.cur)
+		}
+
+		d.press("up") // and back around
+		if d.m.cur != 5 {
+			t.Errorf("up from the top: row %d, want 5", d.m.cur)
 		}
 	}
 }
 
-func TestListPaneKeys(t *testing.T) {
-	d := newDrive(t, 80, 8) // 6 rows of list
-	d.press("tab")
+func TestPaging(t *testing.T) {
+	d := newDrive(t, 140, 8) // list area 6 rows: header and 5 rows
 
-	d.press("home")
-	if d.m.cur != 0 {
-		t.Errorf("home: row %d", d.m.cur)
-	}
-
-	d.press("end")
-	if d.m.cur != 5 {
-		t.Errorf("end: row %d", d.m.cur)
-	}
-
-	d.press("home", "pgdown")
-	if d.m.cur != 5 {
-		t.Errorf("pgdown by a page of 6 from the top: row %d, want 5 (clamped)", d.m.cur)
+	if v := d.m.visible(); v != 5 {
+		t.Fatalf("visible = %d, want 5", v)
 	}
 
 	d.press("pgup")
 	if d.m.cur != 0 {
-		t.Errorf("pgup: row %d, want 0 (clamped, no wrap)", d.m.cur)
+		t.Errorf("pgup from the bottom: row %d, want 0 (6 rows, a page is 5)", d.m.cur)
+	}
+
+	d.press("pgup")
+	if d.m.cur != 0 {
+		t.Errorf("pgup at the top: row %d, want 0 (no wrap)", d.m.cur)
+	}
+
+	d.press("pgdown", "pgdown")
+	if d.m.cur != 5 {
+		t.Errorf("pgdown twice: row %d, want 5 (clamped)", d.m.cur)
 	}
 }
 
-func TestListScrollKeepsSelectionVisible(t *testing.T) {
-	d := newDrive(t, 80, 5) // 2 rows of list
+func TestListFollowsTheSelection(t *testing.T) {
+	d := newDrive(t, 140, 7) // 4 table rows
 
-	// the selection starts on the bottom row and the view follows it
-	if d.m.off != 4 {
-		t.Errorf("offset = %d, want 4 so the bottom row shows", d.m.off)
+	if d.m.off != 2 {
+		t.Errorf("offset = %d, want 2 so the bottom row shows", d.m.off)
 	}
 
-	d.press("up", "up", "up")
-	if d.m.cur != 2 || d.m.off != 2 {
-		t.Errorf("row %d offset %d, want 2 and 2", d.m.cur, d.m.off)
+	d.press("up", "up", "up", "up", "up")
+	if d.m.cur != 0 || d.m.off != 0 {
+		t.Errorf("row %d offset %d, want 0 and 0", d.m.cur, d.m.off)
 	}
 
-	d.press("down", "down", "down")
-	if d.m.cur != 5 || d.m.off != 4 {
-		t.Errorf("row %d offset %d, want 5 and 4", d.m.cur, d.m.off)
-	}
-
-	// wheel scrolling cannot push the selection out of view
-	d.send(tea.MouseWheelMsg{X: 2, Y: 2, Button: tea.MouseWheelUp})
-	if d.m.off != 4 {
-		t.Errorf("wheel up moved the view away from the selection: offset %d", d.m.off)
+	d.press("up") // wraps to the bottom
+	if d.m.cur != 5 || d.m.off != 2 {
+		t.Errorf("row %d offset %d, want 5 and 2", d.m.cur, d.m.off)
 	}
 }
 
 func TestDetailsScroll(t *testing.T) {
-	d := newDrive(t, 60, 6) // 3 inner rows, the details have 9 lines
-	d.press("tab", "tab")
+	d := newDrive(t, 140, 12) // details inner height 8, more lines than that
+	l := d.m.layout()
+	inner := l.detH - 2
+	total := len(d.m.detailLines(l.detW - 2))
 
-	d.press("j")
+	if total <= inner {
+		t.Fatalf("fixture has %d detail lines for %d rows: nothing to scroll", total, inner)
+	}
+
+	d.press("shift+down", "shift+down")
+	if d.m.dOff != 2 {
+		t.Errorf("shift+down twice: offset %d", d.m.dOff)
+	}
+
+	d.press("shift+up")
 	if d.m.dOff != 1 {
-		t.Errorf("j: offset %d", d.m.dOff)
+		t.Errorf("shift+up: offset %d", d.m.dOff)
 	}
 
-	d.press("down", "down")
-	if d.m.dOff != 3 {
-		t.Errorf("down: offset %d", d.m.dOff)
+	d.press("ctrl+d")
+	if d.m.dOff != 1+inner/2 {
+		t.Errorf("ctrl+d: offset %d, want %d", d.m.dOff, 1+inner/2)
 	}
 
-	d.press("k", "up")
-	if d.m.dOff != 1 {
-		t.Errorf("k, up: offset %d", d.m.dOff)
+	d.press("ctrl+d", "ctrl+d", "ctrl+d", "ctrl+d")
+	if d.m.dOff != total-inner {
+		t.Errorf("scrolling past the end: offset %d, want %d", d.m.dOff, total-inner)
 	}
 
-	d.press("G")
-	last := len(d.m.detailLines()) - 3
-	if d.m.dOff != last {
-		t.Errorf("G: offset %d, want %d", d.m.dOff, last)
-	}
-
-	d.press("down", "down")
-	if d.m.dOff != last {
-		t.Errorf("down past the end: offset %d, want %d", d.m.dOff, last)
-	}
-
-	d.press("g")
+	d.press("ctrl+u", "ctrl+u", "ctrl+u", "ctrl+u", "ctrl+u", "ctrl+u")
 	if d.m.dOff != 0 {
-		t.Errorf("g: offset %d", d.m.dOff)
+		t.Errorf("scrolling past the start: offset %d", d.m.dOff)
 	}
 
-	d.press("pgdown")
-	if d.m.dOff != 3 {
-		t.Errorf("pgdown: offset %d, want one page", d.m.dOff)
-	}
-
-	// the scroll position survives a change of selection
-	d.press("tab") // input
-	d.press("up")
-	if d.m.dOff != 3 {
-		t.Errorf("offset after another selection: %d", d.m.dOff)
-	}
-
-	// up and down move the list, not the details, outside the details pane
-	d.press("tab", "tab") // list, then details
-	d.press("tab")        // input
-	d.press("down")
-	if d.m.dOff != 3 {
-		t.Errorf("down in the input scrolled the details: %d", d.m.dOff)
+	// another selection starts at the top of its details
+	d.press("shift+down", "shift+down", "up")
+	if d.m.dOff != 0 {
+		t.Errorf("a new selection kept the scroll: offset %d", d.m.dOff)
 	}
 }
 
-func TestWordWrapOfDetails(t *testing.T) {
-	d := newDrive(t, 24, 12) // right pane 12 wide, 10 inner
-	lines := d.m.detailLines()
+func TestLayouts(t *testing.T) {
+	cases := []struct {
+		w, h     int
+		det      bool
+		side     bool
+		listH    int
+		footer   bool
+		describe string
+	}{
+		{140, 30, true, true, 28, true, "wide: details beside the table"},
+		{100, 30, true, true, 28, true, "exactly 100 columns is still wide"},
+		{99, 30, true, false, 0, true, "narrow: details under the table"},
+		{80, 24, true, false, 0, true, "80x24 stacks"},
+		{80, 12, false, false, 10, true, "narrow and short: details hidden"},
+		{140, 6, false, false, 4, true, "wide but too short: details hidden"},
+		{80, 4, false, false, 3, false, "no room for the footer"},
+		{20, 1, false, false, 0, false, "only the filter"},
+	}
 
-	for _, l := range lines {
-		if w := ansi.StringWidth(l); w > 10 {
-			t.Fatalf("line %q is %d wide, pane is 10", l, w)
+	for _, c := range cases {
+		d := newDrive(t, c.w, c.h)
+		l := d.m.layout()
+
+		if l.det != c.det {
+			t.Errorf("%s: details shown = %v, want %v", c.describe, l.det, c.det)
+		}
+
+		if l.det && (l.detX > 0) != c.side {
+			t.Errorf("%s: side by side = %v, want %v", c.describe, l.detX > 0, c.side)
+		}
+
+		if l.det && !c.side && l.detY != l.listH {
+			t.Errorf("%s: stacked details start at %d, table ends at %d", c.describe, l.detY, l.listH)
+		}
+
+		if c.listH > 0 && l.listH != c.listH {
+			t.Errorf("%s: list height %d, want %d", c.describe, l.listH, c.listH)
+		}
+
+		if l.footer != c.footer {
+			t.Errorf("%s: footer = %v, want %v", c.describe, l.footer, c.footer)
+		}
+	}
+}
+
+func TestStackedRenderPutsTheDetailsUnderTheTable(t *testing.T) {
+	d := newDrive(t, 80, 24)
+	lines := strings.Split(d.plain(), "\n")
+
+	table, details := -1, -1
+
+	for i, l := range lines {
+		if strings.Contains(l, "Private IP") && strings.Contains(l, "Name") {
+			table = i
+		}
+		if strings.HasPrefix(l, "┌") {
+			details = i
 		}
 	}
 
-	if len(lines) <= 9 {
-		t.Errorf("%d lines, expected wrapping to add some", len(lines))
+	if table < 0 || details < 0 || table >= details {
+		t.Errorf("table header at line %d, details border at line %d:\n%s", table, details, d.plain())
 	}
 }
 
-func TestStyleSurvivesWrap(t *testing.T) {
-	lines := wrapLines([]string{"\x1b[31mred text that wraps\x1b[0m plain"}, 8)
+func titles(cols []colLayout, m Model) []string {
+	var out []string
+	for _, c := range cols {
+		out = append(out, m.cols[c.idx].Title)
+	}
 
-	for _, l := range lines[1:] {
-		if !strings.HasPrefix(l, "\x1b[31m") && !strings.Contains(l, "plain") {
-			t.Errorf("line %q lost the style opened earlier", l)
+	return out
+}
+
+func TestColumnsDropFromTheRight(t *testing.T) {
+	d := newDrive(t, 140, 30)
+
+	// natural widths: 12, 10, 19, 10, 10 plus two spaces between columns
+	cases := []struct {
+		listW int
+		want  []string
+	}{
+		{200, []string{"Name", "Private IP", "Instance ID", "Type", "AZ"}},
+		{12 + 10 + 19 + 10 + 10 + 8 + 2, []string{"Name", "Private IP", "Instance ID", "Type", "AZ"}},
+		{12 + 10 + 19 + 10 + 10 + 8 + 1, []string{"Name", "Private IP", "Instance ID", "Type"}},
+		{12 + 10 + 19 + 6 + 2, []string{"Name", "Private IP", "Instance ID"}},
+		{12 + 10 + 4 + 2, []string{"Name", "Private IP"}},
+		{20, []string{"Name", "Private IP"}}, // required columns stay even when cramped
+		{5, []string{"Name", "Private IP"}},
+	}
+
+	for _, c := range cases {
+		cols, _ := d.m.columns(c.listW)
+		if got := titles(cols, d.m); strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("list width %d: columns %v, want %v", c.listW, got, c.want)
 		}
 	}
 }
 
-func TestResize(t *testing.T) {
-	d := newDrive(t, 80, 20)
-	d.press("up", "up")
+func TestRowsAreTruncatedWithAnEllipsisNeverWrapped(t *testing.T) {
+	items := fixtureItems()
+	items[0].Cells[0] = "a-very-long-instance-name-that-does-not-fit-anywhere-at-all"
 
-	d.send(tea.WindowSizeMsg{Width: 40, Height: 6})
-	if d.m.w != 40 || d.m.h != 6 {
-		t.Fatalf("size = %dx%d", d.m.w, d.m.h)
+	m := newModel(fixtureColumns(), items)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: 12})
+	m = next.(Model)
+
+	out := ansi.Strip(m.View().Content)
+	if !strings.Contains(out, "…") {
+		t.Errorf("a long name must end in an ellipsis:\n%s", out)
 	}
 
-	if d.m.cur < d.m.off || d.m.cur-d.m.off >= inner(5) {
-		t.Errorf("selection %d outside the view starting at %d after a resize", d.m.cur, d.m.off)
+	lines := strings.Split(out, "\n")
+	if len(lines) != 12 {
+		t.Errorf("%d lines, want 12", len(lines))
+	}
+	for i, l := range lines {
+		if w := ansi.StringWidth(l); w != 60 {
+			t.Errorf("line %d is %d wide", i, w)
+		}
+	}
+}
+
+func TestMatchesAreHighlightedInTheRow(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	d.typ("replica")
+
+	out := d.m.View().Content
+	// the selected row is reversed, the matched letters are bold underlined red
+	if !strings.Contains(out, "\x1b[7;1m") {
+		t.Errorf("the selected row is not reversed and bold")
 	}
 
-	lw, rw, ph := d.m.geometry()
-	if lw != 20 || rw != 20 || ph != 5 {
-		t.Errorf("geometry = %d %d %d", lw, rw, ph)
+	if !strings.Contains(out, "\x1b[7;1;4;31m") {
+		t.Errorf("matched letters of the selected row are not styled: %q", out)
 	}
 
-	d.send(tea.WindowSizeMsg{Width: 41, Height: 6})
-	if lw, rw, _ := d.m.geometry(); lw != 20 || rw != 21 {
-		t.Errorf("odd width split = %d/%d, want 20/21", lw, rw)
+	// a row where the match is in a visible column carries no hint
+	if strings.Contains(d.plain(), "tag Name=db-replica") {
+		t.Errorf("a match shown in the table must not be hinted:\n%s", d.plain())
+	}
+}
+
+func TestHintNamesAMatchTheTableDoesNotShow(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	d.typ("payments")
+
+	if got := d.selected(); !strings.HasPrefix(got, "db-") {
+		t.Fatalf("selected %q, want one of the payments instances", got)
 	}
 
-	// degenerate sizes must not panic
-	for _, s := range [][2]int{{0, 0}, {1, 1}, {2, 2}, {3, 1}, {80, 1}} {
-		d.send(tea.WindowSizeMsg{Width: s[0], Height: s[1]})
-		_ = d.m.View()
+	out := d.plain()
+	if !strings.Contains(out, "tag Team=payments") {
+		t.Errorf("no hint for a match in a tag:\n%s", out)
+	}
+
+	// the details pane shows the same match
+	if !strings.Contains(d.m.View().Content, "\x1b[1;4;31mpayments") {
+		t.Errorf("the match is not highlighted in the details")
+	}
+}
+
+func TestHintForAColumnThatWasDropped(t *testing.T) {
+	d := newDrive(t, 50, 20) // narrow: the table loses its right columns
+	d.typ("c5.2xl")
+
+	cols, _ := d.m.columns(50)
+	for _, c := range titles(cols, d.m) {
+		if c == "Type" {
+			t.Fatalf("the Type column still fits at this width: %v", titles(cols, d.m))
+		}
+	}
+
+	if !strings.Contains(d.plain(), "type c5.2xlarge") {
+		t.Errorf("a match in a dropped column has no hint:\n%s", d.plain())
+	}
+}
+
+func TestHintTakesRoomFromColumns(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	_, hintW := d.m.columns(60)
+	if hintW != 0 {
+		t.Errorf("no filter, but %d columns are held back for a hint", hintW)
+	}
+
+	d.typ("payments")
+	cols, hintW := d.m.columns(60)
+	if hintW < len("tag Team=payments") {
+		t.Errorf("hint room %d, want the whole hint to fit (columns kept: %v)", hintW, titles(cols, d.m))
+	}
+
+	if got := titles(cols, d.m); len(got) < 2 {
+		t.Errorf("required columns lost: %v", got)
+	}
+}
+
+func TestStatusAndFooter(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	lines := strings.Split(d.plain(), "\n")
+
+	if f := lines[len(lines)-1]; !strings.Contains(f, "Enter choose") || !strings.Contains(f, "Esc quit") {
+		t.Errorf("footer = %q", f)
+	}
+
+	if f := lines[len(lines)-2]; !strings.HasPrefix(f, "> ") || !strings.HasSuffix(strings.TrimRight(f, " "), "6/6") {
+		t.Errorf("filter line = %q", f)
+	}
+
+	d.typ("db")
+	lines = strings.Split(d.plain(), "\n")
+	want := fmt.Sprintf("%d/6", len(d.m.rows))
+	if f := lines[len(lines)-2]; !strings.HasSuffix(strings.TrimRight(f, " "), want) {
+		t.Errorf("filter line = %q, want it to end in %s", f, want)
+	}
+}
+
+func TestDetailsAreStructured(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	out := d.plain()
+
+	for _, want := range []string{"Identity", "Network", "Security groups", "Tags", "┌─ web-alpha "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("details lack %q:\n%s", want, out)
+		}
+	}
+
+	// the values of different keys start in the same column
+	l := d.m.layout()
+	it := d.m.items[d.m.rows[d.m.cur].item]
+	want := map[string]string{"Instance ID": it.Cells[2], "Type": it.Cells[3], "AMI": "ami-0fedcba9876543210", "Subnet": "subnet-00000000"}
+
+	var cols []int
+	for _, line := range d.m.detailLines(l.detW - 2) {
+		s := ansi.Strip(line)
+		for k, v := range want {
+			if strings.HasPrefix(s, k+" ") {
+				cols = append(cols, strings.Index(s, v))
+			}
+		}
+	}
+
+	if len(cols) != len(want) {
+		t.Fatalf("found %d of %d keys", len(cols), len(want))
+	}
+	for _, c := range cols {
+		if c != cols[0] || c < 0 {
+			t.Fatalf("values start in different columns: %v", cols)
+		}
+	}
+
+	// tags come sorted by key
+	if i, j := strings.LastIndex(out, "Name         web-alpha"), strings.Index(out, "Team         storefront"); i < 0 || j < 0 || i > j {
+		t.Errorf("tags are not sorted by key:\n%s", out)
+	}
+}
+
+func TestIDsAreNotSplitAfterThePrefix(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	l := d.m.layout()
+
+	for _, line := range d.m.detailLines(l.detW - 2) {
+		s := ansi.Strip(line)
+		if strings.HasSuffix(strings.TrimRight(s, " "), "i-") {
+			t.Errorf("line ends with a bare id prefix: %q", s)
+		}
+	}
+
+	// a value that does not fit in its column wraps there, indented
+	lines := wrapLines([]string{"alpha beta gamma delta"}, 11)
+	if len(lines) != 2 || lines[0] != "alpha beta" || lines[1] != "gamma delta" {
+		t.Errorf("wrap = %q", lines)
+	}
+}
+
+func TestNoColor(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+
+	d := newDrive(t, 140, 30)
+	d.typ("db")
+
+	out := d.m.View().Content
+	if seq, ok := findColor(out); ok {
+		t.Errorf("NO_COLOR set but the output carries a colour: %q", seq)
+	}
+
+	// attributes remain, so a match is still visible
+	if !strings.Contains(out, "\x1b[1;4m") {
+		t.Errorf("without colour a match is still bold and underlined")
+	}
+}
+
+func TestColorByDefault(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+
+	d := newDrive(t, 140, 30)
+	d.typ("db")
+
+	if !strings.Contains(d.m.View().Content, "\x1b[1;4;31m") {
+		t.Errorf("matches should be red by default")
+	}
+}
+
+func TestNoFixedColors(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	d.typ("db")
+
+	out := d.m.View().Content
+	for _, bad := range []string{"38;2;", "48;2;", "38;5;", "48;5;", ";40m", "[40m", "[107m", "[47m"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("fixed colour %q in the output", bad)
+		}
 	}
 }
 
 func TestMouse(t *testing.T) {
-	d := newDrive(t, 60, 12) // list pane columns 0-29, rows 0-10, input row 11
+	d := newDrive(t, 140, 30)
+	l := d.m.layout()
 
-	d.send(tea.MouseClickMsg{X: 5, Y: 2, Button: tea.MouseLeft})
-	if d.m.focus != paneList {
-		t.Errorf("click in the list: focus %v", d.m.focus)
+	// rows are bottom-aligned: with 6 rows the last one is on the last line
+	// of the list area
+	d.send(tea.MouseClickMsg{X: 5, Y: l.listH - 1, Button: tea.MouseLeft})
+	if d.m.cur != 5 {
+		t.Errorf("click on the last line: row %d, want 5", d.m.cur)
 	}
 
-	// 6 rows in a 9-row inner area: the first row is on screen row 1
-	if got := d.m.cur; got != 1 {
-		t.Errorf("click on screen row 2: selected row %d, want 1", got)
+	d.send(tea.MouseClickMsg{X: 5, Y: l.listH - 3, Button: tea.MouseLeft})
+	if d.m.cur != 3 {
+		t.Errorf("click two lines above: row %d, want 3", d.m.cur)
 	}
 
-	d.send(tea.MouseClickMsg{X: 40, Y: 3, Button: tea.MouseLeft})
-	if d.m.focus != paneDetails {
-		t.Errorf("click in the details: focus %v", d.m.focus)
+	// the header and the blank space above the table select nothing
+	d.send(tea.MouseClickMsg{X: 5, Y: l.listH - 7, Button: tea.MouseLeft})
+	d.send(tea.MouseClickMsg{X: 5, Y: 0, Button: tea.MouseLeft})
+	if d.m.cur != 3 {
+		t.Errorf("a click outside the rows moved the selection to %d", d.m.cur)
 	}
 
-	d.send(tea.MouseClickMsg{X: 10, Y: 11, Button: tea.MouseLeft})
-	if d.m.focus != paneInput || !d.m.input.Focused() {
-		t.Errorf("click on the input: focus %v", d.m.focus)
+	// a click on the details pane selects nothing
+	d.send(tea.MouseClickMsg{X: l.detX + 3, Y: 4, Button: tea.MouseLeft})
+	if d.m.cur != 3 {
+		t.Errorf("click in the details moved the selection to %d", d.m.cur)
+	}
+}
+
+func TestWheelScrollsThePaneUnderThePointer(t *testing.T) {
+	d := newDrive(t, 140, 12)
+	l := d.m.layout()
+
+	d.send(tea.MouseWheelMsg{X: l.detX + 3, Y: 4, Button: tea.MouseWheelDown})
+	cur := d.m.cur
+	if d.m.dOff != 1 || d.m.cur != 5 {
+		t.Errorf("wheel over the details: dOff %d, selection %d", d.m.dOff, d.m.cur)
 	}
 
-	// a click below the last row selects nothing
-	d.send(tea.MouseClickMsg{X: 5, Y: 9, Button: tea.MouseLeft})
-	if d.m.cur != 1 {
-		t.Errorf("click on an empty row changed the selection to %d", d.m.cur)
+	d.send(tea.MouseWheelMsg{X: l.detX + 3, Y: 4, Button: tea.MouseWheelUp})
+	if d.m.dOff != 0 || d.m.cur != cur {
+		t.Errorf("wheel up over the details: dOff %d, selection %d", d.m.dOff, d.m.cur)
+	}
+
+	// over the table the view scrolls and the selection stays
+	d = newDrive(t, 140, 7) // 4 table rows of 6
+	if d.m.off != 2 {
+		t.Fatalf("offset %d", d.m.off)
+	}
+
+	d.send(tea.MouseWheelMsg{X: 3, Y: 3, Button: tea.MouseWheelUp})
+	if d.m.off != 1 || d.m.cur != 5 {
+		t.Errorf("wheel up over the table: offset %d selection %d", d.m.off, d.m.cur)
+	}
+}
+
+func TestEveryTinySizeIsSafe(t *testing.T) {
+	for w := 0; w <= 40; w++ {
+		for h := 0; h <= 12; h++ {
+			d := newDrive(t, w, h)
+			d.typ("pay")
+			d.press("up", "pgdown", "shift+down", "ctrl+d")
+			d.send(tea.MouseClickMsg{X: w / 2, Y: h / 2, Button: tea.MouseLeft})
+
+			out := d.plain()
+			if w <= 0 || h <= 0 {
+				continue
+			}
+
+			lines := strings.Split(out, "\n")
+			if len(lines) != h {
+				t.Fatalf("%dx%d: %d lines", w, h, len(lines))
+			}
+			for i, l := range lines {
+				if got := ansi.StringWidth(l); got != w {
+					t.Fatalf("%dx%d: line %d is %d wide: %q", w, h, i, got, l)
+				}
+			}
+		}
+	}
+}
+
+func TestEveryNormalSizeFits(t *testing.T) {
+	for _, s := range [][2]int{{200, 50}, {140, 30}, {120, 24}, {100, 20}, {99, 40}, {80, 24}, {60, 16}, {50, 10}} {
+		d := newDrive(t, s[0], s[1])
+		d.typ("web")
+
+		lines := strings.Split(d.plain(), "\n")
+		if len(lines) != s[1] {
+			t.Errorf("%dx%d: %d lines", s[0], s[1], len(lines))
+		}
+		for i, l := range lines {
+			if w := ansi.StringWidth(l); w != s[0] {
+				t.Errorf("%dx%d: line %d is %d wide", s[0], s[1], i, w)
+			}
+		}
 	}
 }
 
 func TestInputEditing(t *testing.T) {
-	d := newDrive(t, 80, 20)
+	d := newDrive(t, 140, 30)
 	d.typ("abc")
-	d.send(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	d.press("backspace")
 
 	if v := d.m.input.Value(); v != "ab" {
-		t.Errorf("input = %q after backspace", v)
+		t.Errorf("filter = %q after backspace", v)
 	}
 
-	d.send(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	d.send(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
 	if v := d.m.input.Value(); v != "" {
-		t.Errorf("input = %q after ctrl+u", v)
+		t.Errorf("filter = %q after ctrl+w", v)
+	}
+}
+
+func TestCursorIsOnTheFilterLine(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	d.typ("db")
+
+	c := d.m.View().Cursor
+	if c == nil || c.Y != d.m.layout().filterY || c.X != 4 {
+		t.Errorf("cursor = %+v, want the filter line, after the text", c)
+	}
+}
+
+// findColor returns the first SGR sequence that sets a colour.
+func findColor(out string) (string, bool) {
+	for _, seq := range sgrRe.FindAllString(out, -1) {
+		for _, p := range strings.Split(strings.TrimSuffix(strings.TrimPrefix(seq, "\x1b["), "m"), ";") {
+			n, _ := strconv.Atoi(p)
+			if (n >= 30 && n <= 38) || (n >= 40 && n <= 48) || (n >= 90 && n <= 97) || (n >= 100 && n <= 107) {
+				return seq, true
+			}
+		}
 	}
 
-	// emptying the input restores the full list with the first instance selected
-	d.typ("db")
-	d.send(tea.KeyPressMsg{Code: tea.KeyBackspace})
-	d.send(tea.KeyPressMsg{Code: tea.KeyBackspace})
-	if len(d.m.rows) != 6 || d.selectedLine() != "web-alpha (10.0.0.10)" {
-		t.Errorf("after clearing: %d rows, selected %q", len(d.m.rows), d.selectedLine())
-	}
+	return "", false
 }
 
 func golden(t *testing.T, name, got string) {
@@ -566,81 +847,39 @@ func golden(t *testing.T, name, got string) {
 	}
 }
 
-func plain(m Model) string { return ansi.Strip(m.View().Content) }
-
-func TestRenderInitial(t *testing.T) {
-	d := newDrive(t, 60, 12)
-	golden(t, "initial", plain(d.m))
+func TestRenderWide(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	d.typ("payments")
+	golden(t, "wide-filtered", d.plain())
 }
 
-func TestRenderFilteredDetailsFocused(t *testing.T) {
-	d := newDrive(t, 60, 12)
+func TestRenderWideUnfiltered(t *testing.T) {
+	d := newDrive(t, 140, 30)
+	golden(t, "wide", d.plain())
+}
+
+func TestRenderNarrow(t *testing.T) {
+	d := newDrive(t, 80, 24)
+	d.typ("payments")
+	golden(t, "narrow-filtered", d.plain())
+}
+
+func TestRenderNoDetails(t *testing.T) {
+	d := newDrive(t, 70, 10)
 	d.typ("db")
-	d.press("tab", "tab")
-	golden(t, "filtered-details-focused", plain(d.m))
+	golden(t, "short-filtered", d.plain())
+}
+
+func TestRenderTiny(t *testing.T) {
+	d := newDrive(t, 24, 5)
+	d.typ("db")
+	golden(t, "tiny", d.plain())
 }
 
 func TestRenderNoMatch(t *testing.T) {
-	d := newDrive(t, 40, 6)
+	d := newDrive(t, 60, 8)
 	d.typ("zzzzzzzz")
-	d.press("tab")
-	golden(t, "no-match", plain(d.m))
-}
-
-func TestRenderStyles(t *testing.T) {
-	d := newDrive(t, 60, 12)
-	d.typ("db")
-
-	out := d.m.View().Content
-
-	checks := map[string]string{
-		"selected row is bold white on slate": "\x1b[0;1;97;48;2;47;79;79m",
-		"other rows are dark gray":            "\x1b[0;38;2;169;169;169;40m",
-		"match highlight is red":              "\x1b[31m",
-		"input prompt is yellow":              "\x1b[93",
-		"input field is white on blue":        "\x1b[97",
-	}
-	for what, seq := range checks {
-		if !strings.Contains(out, seq) {
-			t.Errorf("%s: %q not found", what, seq)
-		}
-	}
-
-	if !strings.Contains(out, "┌") || strings.Contains(out, "╔") {
-		t.Errorf("with the input focused no pane may have the double border")
-	}
-
-	d.press("tab")
-	if out := d.m.View().Content; !strings.Contains(out, "╔") {
-		t.Errorf("a focused pane has the double border")
-	}
-
-	if c := d.m.View().Cursor; c != nil {
-		t.Errorf("cursor shown while the list has focus: %+v", c)
-	}
-
-	d.press("tab", "tab")
-	if c := d.m.View().Cursor; c == nil || c.Y != 11 {
-		t.Errorf("cursor = %+v, want it on the input row", c)
-	}
-}
-
-func TestViewFitsTheWindow(t *testing.T) {
-	for _, s := range [][2]int{{80, 24}, {60, 12}, {41, 7}, {20, 4}} {
-		d := newDrive(t, s[0], s[1])
-		d.typ("web")
-
-		lines := strings.Split(plain(d.m), "\n")
-		if len(lines) != s[1] {
-			t.Errorf("%dx%d: %d lines", s[0], s[1], len(lines))
-		}
-
-		for i, l := range lines {
-			if w := ansi.StringWidth(l); w != s[0] {
-				t.Errorf("%dx%d: line %d is %d wide", s[0], s[1], i, w)
-			}
-		}
-	}
+	golden(t, "no-match", d.plain())
 }
 
 // TestProgram runs the real Bubble Tea loop against pipes, so key decoding,
@@ -650,10 +889,10 @@ func TestProgram(t *testing.T) {
 		t.Helper()
 
 		var out bytes.Buffer
-		p := tea.NewProgram(newModel(fixtureEntries()),
+		p := tea.NewProgram(newModel(fixtureColumns(), fixtureItems()),
 			tea.WithInput(strings.NewReader(input)),
 			tea.WithOutput(&out),
-			tea.WithWindowSize(60, 12),
+			tea.WithWindowSize(100, 24),
 			tea.WithoutSignalHandler(),
 		)
 
@@ -665,7 +904,7 @@ func TestProgram(t *testing.T) {
 		return final.(Model)
 	}
 
-	if m := run("db\r"); m.chosen < 0 || !strings.HasPrefix(m.entries[m.chosen].Line, "db-") {
+	if m := run("db\r"); m.chosen < 0 || !strings.HasPrefix(m.items[m.chosen].Cells[0], "db-") {
 		t.Errorf("typing db then Enter chose %d", m.chosen)
 	}
 
@@ -673,7 +912,28 @@ func TestProgram(t *testing.T) {
 		t.Errorf("up then Enter chose %d, want 1", m.chosen)
 	}
 
+	// Ctrl+P, Ctrl+K and Ctrl+N, Ctrl+J as terminals send them
+	if m := run("\x10\r"); m.chosen != 1 {
+		t.Errorf("ctrl+p then Enter chose %d, want 1", m.chosen)
+	}
+
+	if m := run("\x0b\r"); m.chosen != 1 {
+		t.Errorf("ctrl+k then Enter chose %d, want 1", m.chosen)
+	}
+
+	if m := run("\x0e\x0e\r"); m.chosen != 4 {
+		t.Errorf("ctrl+n twice then Enter chose %d, want 4", m.chosen)
+	}
+
+	if m := run("\n\n\r"); m.chosen != 4 {
+		t.Errorf("ctrl+j twice then Enter chose %d, want 4", m.chosen)
+	}
+
 	if m := run("\x03"); m.chosen != -1 {
 		t.Errorf("ctrl+c chose %d, want nothing", m.chosen)
+	}
+
+	if m := run("\x1b"); m.chosen != -1 {
+		t.Errorf("esc chose %d, want nothing", m.chosen)
 	}
 }

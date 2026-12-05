@@ -1,12 +1,14 @@
 // Package picker is the interactive instance picker shared by the ssh and ssm
-// commands: a filterable list on the left, the details of the highlighted
-// entry on the right and an input line below.
+// commands: a filterable table, the details of the highlighted item, and a
+// filter line at the bottom. Typing always edits the filter.
 package picker
 
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -18,18 +20,46 @@ import (
 // ErrAborted is returned by Pick when the user leaves without choosing.
 var ErrAborted = errors.New("aborting by user request")
 
-// Entry is one selectable item. Line is the text shown in the list, Details
-// the text shown on the right while the entry is highlighted. Details is also
-// the text the fuzzy matcher runs against.
-type Entry struct {
-	Line    string
-	Details string
+// Column is one column of the table. Columns are listed in priority order:
+// when the terminal is too narrow the last ones are dropped first.
+type Column struct {
+	Title string
+	// Max caps the width of the column, 0 means 40.
+	Max int
+	// Required columns are never dropped.
+	Required bool
 }
 
-// Pick shows the picker and returns the index of the chosen entry, or
+// Field is one line of the details pane.
+type Field struct {
+	Key, Value string
+	// Col, when set to the title of a column, says this field repeats that
+	// cell: it is not searched twice and takes its highlighting from the cell.
+	Col string
+	// KeyValue makes the field searchable as "Key=Value".
+	KeyValue bool
+	// Hint names the field when a filter matches it and the table does not
+	// show it. Empty means the lower-cased key followed by the value.
+	Hint string
+}
+
+// Group is a titled block of fields in the details pane.
+type Group struct {
+	Name   string
+	Fields []Field
+}
+
+// Item is one selectable thing.
+type Item struct {
+	Title  string   // title of the details pane
+	Cells  []string // one per column
+	Groups []Group
+}
+
+// Pick shows the picker and returns the index of the chosen item, or
 // ErrAborted.
-func Pick(entries []Entry) (int, error) {
-	final, err := tea.NewProgram(newModel(entries)).Run()
+func Pick(cols []Column, items []Item) (int, error) {
+	final, err := tea.NewProgram(newModel(cols, items)).Run()
 	if err != nil {
 		if errors.Is(err, tea.ErrInterrupted) {
 			return -1, ErrAborted
@@ -45,82 +75,96 @@ func Pick(entries []Entry) (int, error) {
 	return m.chosen, nil
 }
 
-type pane int
+// fzfInput adapts the search texts to the matcher.
+type fzfInput []string
 
-const (
-	paneInput pane = iota
-	paneList
-	paneDetails
-)
+func (f fzfInput) FzfInputList() []string { return f }
+func (f fzfInput) FzfInputLen() int       { return len(f) }
 
-// fzfInput adapts the entries to the matcher: it matches against Details.
-type fzfInput []Entry
-
-func (f fzfInput) FzfInputList() []string {
-	out := make([]string, 0, len(f))
-	for _, e := range f {
-		out = append(out, e.Details)
-	}
-	return out
-}
-
-func (f fzfInput) FzfInputLen() int { return len(f) }
-
-// row is one line of the list. Rows are stored top to bottom, which is the
-// reverse of the ranking: the best match is the last row, next to the input.
+// row is one line of the table. Rows are stored top to bottom, the reverse of
+// the ranking: the best match is the last row, next to the filter.
 type row struct {
-	entry   int
-	details string // highlighted details when a filter is active
+	item int
+	hits map[int][]int // piece -> matched rune offsets
 }
 
 // Model is the Bubble Tea model of the picker.
 type Model struct {
-	entries []Entry
-	fz      *fzfwrapper.Wrapper
-	input   textinput.Model
+	cols  []Column
+	items []Item
+	ix    []index
+	natW  []int // natural width of each column over all items
 
-	rows []row
-	cur  int // selected row
-	off  int // first visible row
-	hoff int // horizontal scroll of the list, in columns
+	fz    *fzfwrapper.Wrapper
+	input textinput.Model
+	color bool
 
-	focus pane
+	rows   []row
+	cur    int // selected row
+	off    int // first visible row
+	reveal bool
 
-	dOff int  // first visible line of the details pane
-	dEnd bool // keep the details pane scrolled to its end
+	dOff int // first visible line of the details pane
 
 	w, h int
 
-	chosen int // entry index, -1 until Enter
+	chosen int // item index, -1 until Enter
 }
 
-func newModel(entries []Entry) Model {
+// colorEnabled follows https://no-color.org: any non-empty NO_COLOR turns the
+// colours off. Bold, underline and reverse video stay.
+func colorEnabled() bool { return os.Getenv("NO_COLOR") == "" }
+
+func newModel(cols []Column, items []Item) Model {
 	in := textinput.New()
-	in.Prompt = ">: "
+	in.Prompt = "> "
 	in.SetVirtualCursor(false)
-	field := lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Background(lipgloss.Color("12"))
+	plain := lipgloss.NewStyle()
 	state := textinput.StyleState{
-		Text:        field,
-		Placeholder: field,
-		Suggestion:  field,
-		Prompt:      lipgloss.NewStyle().Foreground(lipgloss.Color("11")).Background(lipgloss.Color("0")),
+		Text:        plain,
+		Placeholder: plain,
+		Suggestion:  plain,
+		Prompt:      lipgloss.NewStyle().Bold(true),
 	}
 	in.SetStyles(textinput.Styles{
 		Focused: state,
 		Blurred: state,
-		Cursor:  textinput.CursorStyle{Color: lipgloss.Color("15"), Shape: tea.CursorBlock},
+		Cursor:  textinput.CursorStyle{Shape: tea.CursorBlock},
 	})
 	in.Focus()
 
-	fz := fzfwrapper.NewWrapper(fzfwrapper.WithSortBy(fzfwrapper.ByScore, fzfwrapper.ByPosition, fzfwrapper.ByLength))
-	fz.SetInput(fzfInput(entries))
-
 	m := Model{
-		entries: entries,
-		fz:      fz,
-		input:   in,
-		chosen:  -1,
+		cols:   cols,
+		items:  items,
+		input:  in,
+		color:  colorEnabled(),
+		chosen: -1,
+		natW:   make([]int, len(cols)),
 	}
+
+	texts := make(fzfInput, 0, len(items))
+	for _, it := range items {
+		ix := buildIndex(cols, it)
+		m.ix = append(m.ix, ix)
+		texts = append(texts, ix.text)
+
+		for c := range cols {
+			if c < len(it.Cells) {
+				m.natW[c] = max(m.natW[c], ansi.StringWidth(clean(it.Cells[c])))
+			}
+		}
+	}
+
+	for c, col := range cols {
+		limit := col.Max
+		if limit <= 0 {
+			limit = 40
+		}
+		m.natW[c] = min(max(m.natW[c], utf8.RuneCountInString(col.Title)), limit)
+	}
+
+	m.fz = fzfwrapper.NewWrapper(fzfwrapper.WithSortBy(fzfwrapper.ByScore, fzfwrapper.ByPosition, fzfwrapper.ByLength))
+	m.fz.SetInput(texts)
 	m.refilter()
 
 	return m
@@ -129,15 +173,15 @@ func newModel(entries []Entry) Model {
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd { return nil }
 
-// refilter rebuilds the rows from the input text. The selection goes to the
+// refilter rebuilds the rows from the filter text. The selection goes to the
 // best match, which is the bottom row.
 func (m *Model) refilter() {
 	text := m.input.Value()
 
-	if text == "" {
-		m.rows = make([]row, 0, len(m.entries))
-		for i := len(m.entries) - 1; i >= 0; i-- {
-			m.rows = append(m.rows, row{entry: i, details: m.entries[i].Details})
+	if strings.TrimSpace(text) == "" {
+		m.rows = make([]row, 0, len(m.items))
+		for i := len(m.items) - 1; i >= 0; i-- {
+			m.rows = append(m.rows, row{item: i})
 		}
 	} else {
 		m.fz.SetPattern(text)
@@ -145,83 +189,17 @@ func (m *Model) refilter() {
 
 		m.rows = make([]row, 0, len(results))
 		for i := len(results) - 1; i >= 0; i-- {
-			m.rows = append(m.rows, row{
-				entry:   int(results[i].Item.Index()),
-				details: results[i].HighlightResult(),
-			})
+			it := int(results[i].Item.Index())
+			r := row{item: it}
+			if results[i].Pos != nil {
+				r.hits = m.ix[it].hits(*results[i].Pos)
+			}
+			m.rows = append(m.rows, r)
 		}
-		m.off = 0
 	}
 
 	m.cur = max(len(m.rows)-1, 0)
-}
-
-// geometry returns the outer sizes of the list pane and details pane, and
-// their shared height. The input line takes the last row, the two panes split
-// the width, the left one getting the rounded-down half.
-func (m Model) geometry() (listW, detailsW, paneH int) {
-	listW = m.w / 2
-	return listW, m.w - listW, max(m.h-1, 0)
-}
-
-func inner(n int) int { return max(n-2, 0) }
-
-// detailLines returns the wrapped lines of the details pane.
-func (m Model) detailLines() []string {
-	if len(m.rows) == 0 {
-		return nil
-	}
-
-	_, w, _ := m.geometry()
-
-	// The details pane always shows the text plus one trailing newline.
-	text := strings.TrimSuffix(m.rows[m.cur].details+"\n", "\n")
-
-	return wrapLines(strings.Split(text, "\n"), inner(w))
-}
-
-// settle brings the scroll state back into range after any change.
-func (m *Model) settle() {
-	listW, _, paneH := m.geometry()
-	ih := inner(paneH)
-
-	// details pane
-	n := len(m.detailLines())
-	if m.dEnd || m.dOff > n-ih {
-		m.dOff = n - ih
-	}
-	m.dOff = max(m.dOff, 0)
-
-	// list: keep the selection visible
-	if ih > 0 {
-		if m.cur < m.off {
-			m.off = m.cur
-		} else if m.cur-m.off >= ih {
-			m.off = m.cur + 1 - ih
-		}
-	}
-
-	// list: do not scroll right past the longest visible line
-	m.hoff = max(m.hoff, 0)
-	if m.hoff > 0 {
-		iw := inner(listW)
-		widest := 0
-		for i := m.off; i < len(m.rows) && i < m.off+ih; i++ {
-			widest = max(widest, ansi.StringWidth(m.entries[m.rows[i].entry].Line)-m.hoff)
-		}
-		if widest < iw {
-			m.hoff = max(m.hoff-(iw-widest), 0)
-		}
-	}
-}
-
-func (m *Model) setFocus(p pane) {
-	m.focus = p
-	if p == paneInput {
-		m.input.Focus()
-	} else {
-		m.input.Blur()
-	}
+	m.reveal = true
 }
 
 // Update implements tea.Model.
@@ -231,13 +209,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
-		m.input.SetWidth(max(m.w-lipgloss.Width(m.input.Prompt)-1, 1))
+		m.reveal = true
 	case tea.KeyPressMsg:
 		m, cmd = m.key(msg)
 	case tea.PasteMsg:
-		if m.focus == paneInput {
-			m = m.editInput(msg)
-		}
+		m = m.editInput(msg)
 	case tea.MouseClickMsg:
 		m.click(msg.Mouse())
 	case tea.MouseWheelMsg:
@@ -249,132 +225,106 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// editInput forwards a message to the input and refilters when the text
+// editInput forwards a message to the filter and refilters when the text
 // changed.
 func (m Model) editInput(msg tea.Msg) Model {
 	before := m.input.Value()
 	m.input, _ = m.input.Update(msg)
 	if m.input.Value() != before {
 		m.refilter()
+		m.dOff = 0
 	}
 
 	return m
 }
 
 func (m Model) key(msg tea.KeyPressMsg) (Model, tea.Cmd) {
-	k := msg.String()
-
-	switch k {
-	case "ctrl+c":
+	switch k := msg.String(); k {
+	case "ctrl+c", "esc":
 		return m, tea.Quit
 	case "enter":
 		// With no rows there is nothing to choose.
 		if len(m.rows) == 0 {
 			return m, nil
 		}
-		m.chosen = m.rows[m.cur].entry
+		m.chosen = m.rows[m.cur].item
 		return m, tea.Quit
-	case "tab":
-		m.setFocus((m.focus + 1) % 3)
-		return m, nil
-	case "shift+tab":
-		m.setFocus((m.focus + 2) % 3)
-		return m, nil
-	case "up", "down":
-		if m.focus != paneDetails {
-			m.moveSelection(k == "down")
-			return m, nil
-		}
-	}
-
-	switch m.focus {
-	case paneInput:
+	case "up", "ctrl+p", "ctrl+k":
+		m.move(-1)
+	case "down", "ctrl+n", "ctrl+j":
+		m.move(1)
+	case "pgup":
+		m.page(-1)
+	case "pgdown":
+		m.page(1)
+	case "shift+up":
+		m.dOff--
+	case "shift+down":
+		m.dOff++
+	case "ctrl+u":
+		m.dOff -= m.detailsPage()
+	case "ctrl+d":
+		m.dOff += m.detailsPage()
+	case "tab", "shift+tab":
+		// unbound on purpose
+	default:
 		m = m.editInput(msg)
-	case paneList:
-		m.listKey(k)
-	case paneDetails:
-		m.detailsKey(k)
 	}
 
 	return m, nil
 }
 
-// moveSelection moves the selection one row, wrapping around at both ends.
-func (m *Model) moveSelection(down bool) {
+// move moves the selection by one row, wrapping around at both ends.
+func (m *Model) move(d int) {
 	n := len(m.rows)
 	if n == 0 {
 		return
 	}
 
-	if down {
-		m.cur = (m.cur + 1) % n
+	m.cur = (m.cur + d + n) % n
+	m.reveal = true
+	m.dOff = 0
+}
+
+// page moves the selection by a screenful, stopping at the ends.
+func (m *Model) page(d int) {
+	n := len(m.rows)
+	if n == 0 {
+		return
+	}
+
+	m.cur = min(max(m.cur+d*max(m.visible(), 1), 0), n-1)
+	m.reveal = true
+	m.dOff = 0
+}
+
+func (m Model) detailsPage() int {
+	l := m.layout()
+	return max((l.detH-2)/2, 1)
+}
+
+// settle brings the scroll positions back into range.
+func (m *Model) settle() {
+	vis := m.visible()
+	n := len(m.rows)
+
+	if m.reveal && vis > 0 {
+		if m.cur < m.off {
+			m.off = m.cur
+		} else if m.cur-m.off >= vis {
+			m.off = m.cur + 1 - vis
+		}
+	}
+	m.reveal = false
+	m.off = min(max(m.off, 0), max(n-vis, 0))
+
+	if l := m.layout(); l.det {
+		m.dOff = min(max(m.dOff, 0), max(len(m.detailLines(l.detW-2))-(l.detH-2), 0))
 	} else {
-		m.cur = (m.cur - 1 + n) % n
-	}
-}
-
-func (m *Model) listKey(k string) {
-	n := len(m.rows)
-	if n == 0 {
-		return
-	}
-
-	_, _, paneH := m.geometry()
-	ih := inner(paneH)
-
-	switch k {
-	case "right":
-		m.hoff += 2
-	case "left":
-		m.hoff -= 2
-	case "home":
-		m.cur = 0
-	case "end":
-		m.cur = n - 1
-	case "pgdown":
-		m.cur = min(m.cur+ih, n-1)
-	case "pgup":
-		m.cur = max(m.cur-ih, 0)
-	}
-}
-
-func (m *Model) detailsKey(k string) {
-	_, _, paneH := m.geometry()
-	ih := inner(paneH)
-
-	switch k {
-	case "g", "home":
-		m.dEnd = false
 		m.dOff = 0
-	case "G", "end":
-		m.dEnd = true
-	case "j", "down":
-		m.dOff++
-	case "k", "up":
-		m.dEnd = false
-		m.dOff--
-	case "pgdown", "ctrl+f":
-		m.dOff += ih
-	case "pgup", "ctrl+b":
-		m.dEnd = false
-		m.dOff -= ih
 	}
-}
 
-// at reports which pane a screen position falls in.
-func (m Model) at(x, y int) (pane, bool) {
-	listW, _, paneH := m.geometry()
-
-	switch {
-	case y == m.h-1 && m.h > 0:
-		return paneInput, true
-	case y < 0 || y >= paneH:
-		return 0, false
-	case x < listW:
-		return paneList, true
-	default:
-		return paneDetails, true
-	}
+	m.input.SetWidth(max(m.w-ansi.StringWidth(m.input.Prompt)-m.statusWidth()-2, 1))
 }
 
 func (m *Model) click(ms tea.Mouse) {
@@ -382,51 +332,29 @@ func (m *Model) click(ms tea.Mouse) {
 		return
 	}
 
-	p, ok := m.at(ms.X, ms.Y)
-	if !ok {
-		return
-	}
-
-	m.setFocus(p)
-
-	if p == paneList {
-		// Row 0 of the pane is the border.
-		if i := ms.Y - 1 + m.off; ms.Y >= 1 && ms.Y-1 < inner(m.h-1) && i < len(m.rows) {
-			m.cur = i
-		}
+	if i, ok := m.rowAt(ms.X, ms.Y); ok {
+		m.cur = i
+		m.dOff = 0
 	}
 }
 
 func (m *Model) wheel(ms tea.Mouse) {
-	p, ok := m.at(ms.X, ms.Y)
-	if !ok {
+	l := m.layout()
+
+	step := 0
+	switch ms.Button {
+	case tea.MouseWheelUp:
+		step = -1
+	case tea.MouseWheelDown:
+		step = 1
+	default:
 		return
 	}
 
-	_, _, paneH := m.geometry()
-	ih := inner(paneH)
-
-	switch p {
-	case paneList:
-		switch ms.Button {
-		case tea.MouseWheelUp:
-			m.off = max(m.off-1, 0)
-		case tea.MouseWheelDown:
-			if len(m.rows)-m.off > ih {
-				m.off++
-			}
-		case tea.MouseWheelLeft:
-			m.hoff--
-		case tea.MouseWheelRight:
-			m.hoff++
-		}
-	case paneDetails:
-		switch ms.Button {
-		case tea.MouseWheelUp:
-			m.dEnd = false
-			m.dOff--
-		case tea.MouseWheelDown:
-			m.dOff++
-		}
+	switch {
+	case ms.Y >= 0 && ms.Y < l.listH && ms.X < l.listW:
+		m.off += step
+	case l.det && ms.X >= l.detX && ms.X < l.detX+l.detW && ms.Y >= l.detY && ms.Y < l.detY+l.detH:
+		m.dOff += step
 	}
 }
