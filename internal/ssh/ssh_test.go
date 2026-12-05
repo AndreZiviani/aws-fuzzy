@@ -43,22 +43,24 @@ func TestNewKeepsProfileAndUser(t *testing.T) {
 	}
 }
 
-// New indexes key[0] and key[2:] without checking the length. This documents
-// the inputs that panic today.
 func TestNewDegenerateKeys(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	tests := []struct {
 		name string
 		key  string
+		want string
 	}{
-		{name: "empty key", key: ""},
-		{name: "bare tilde", key: "~"},
+		{name: "empty key stays empty", key: "", want: ""},
+		{name: "bare tilde is the home directory", key: "~", want: home},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Skip("known bug: New panics with an index out of range, see the report on this branch")
-			_ = New("dev", "u", tc.key)
+			if got := New("dev", "u", tc.key).Key; got != tc.want {
+				t.Errorf("Key = %q, want %q", got, tc.want)
+			}
 		})
 	}
 }

@@ -15,7 +15,9 @@ import (
 func New(profile, user, key string) *Ssh {
 	keyPath := key
 	// Expand ~ if present
-	if key[0] == '~' {
+	if key == "~" {
+		keyPath, _ = os.UserHomeDir()
+	} else if key != "" && key[0] == '~' {
 		homeDir, _ := os.UserHomeDir()
 		keyPath = fmt.Sprintf("%s/%s", homeDir, key[2:])
 	}
