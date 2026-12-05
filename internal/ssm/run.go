@@ -7,11 +7,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsssm "github.com/aws/aws-sdk-go-v2/service/ssm"
 	awsssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
-	opentracing "github.com/opentracing/opentracing-go"
 	"github.com/urfave/cli/v3"
 )
 
@@ -45,9 +43,6 @@ func NewRun(profile, region, instance, command string, timeout int, nonInteracti
 // DoRun sends the command to a single instance and waits for it to finish,
 // printing its output and returning an error carrying the remote exit code.
 func (p *Run) DoRun(ctx context.Context, cfg aws.Config, id string) error {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "ssmrun")
-	defer span.Finish()
-
 	ssmclient := awsssm.NewFromConfig(cfg)
 
 	command, err := ssmclient.SendCommand(ctx, &awsssm.SendCommandInput{
@@ -153,15 +148,6 @@ func printInvocation(invocation *awsssm.GetCommandInvocationOutput) error {
 }
 
 func (p *Run) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		fmt.Printf("failed to initialize tracing, %s\n", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	span, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "ssm")
-
 	if err := validateTarget(p.Instance, p.NonInteractive); err != nil {
 		return err
 	}
@@ -175,8 +161,6 @@ func (p *Run) Execute(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-
-	span.Finish()
 
 	return p.DoRun(ctx, cfg, aws.ToString(instance.InstanceId))
 }

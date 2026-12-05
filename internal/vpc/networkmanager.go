@@ -6,7 +6,6 @@ import (
 
 	nm "github.com/aws/aws-sdk-go-v2/service/networkmanager"
 	nmtypes "github.com/aws/aws-sdk-go-v2/service/networkmanager/types"
-	opentracing "github.com/opentracing/opentracing-go"
 )
 
 type GlobalNetwork struct {
@@ -21,9 +20,6 @@ type GlobalNetwork struct {
 }
 
 func GetGlobalNetworks(ctx context.Context, nmclient *nm.Client) ([]nmtypes.GlobalNetwork, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "getglobalnetworks")
-	defer span.Finish()
-
 	globalnetworks, err := nmclient.DescribeGlobalNetworks(ctx,
 		&nm.DescribeGlobalNetworksInput{})
 
@@ -36,9 +32,6 @@ func GetGlobalNetworks(ctx context.Context, nmclient *nm.Client) ([]nmtypes.Glob
 }
 
 func DescribeGlobalNetwork(ctx context.Context, nmclient *nm.Client, network nmtypes.GlobalNetwork) (*GlobalNetwork, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "describeglobalnetwork")
-	defer span.Finish()
-
 	/* TODO:
 	connections, err := nmclient.GetConnections(ctx,
 		&nm.GetConnectionsInput{

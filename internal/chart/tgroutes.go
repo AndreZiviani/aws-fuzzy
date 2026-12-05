@@ -12,14 +12,12 @@ import (
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/common"
 	"github.com/AndreZiviani/aws-fuzzy/internal/sso"
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/AndreZiviani/aws-fuzzy/internal/vpc"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/go-echarts/go-echarts/v2/charts"
 	"github.com/go-echarts/go-echarts/v2/opts"
-	opentracing "github.com/opentracing/opentracing-go"
 )
 
 func NewTGRoutes(profile, region string) *TGRoutes {
@@ -137,16 +135,6 @@ func processTables(ctx context.Context, ec2client *ec2.Client, tables []*vpc.Des
 }
 
 func (p *TGRoutes) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		fmt.Printf("failed to initialize tracing, %s\n", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	span, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "tgroute chart")
-	defer span.Finish()
-
 	login := sso.Login{Profile: p.Profile}
 
 	creds, err := login.GetCredentials(ctx)

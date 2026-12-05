@@ -11,8 +11,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	opentracing "github.com/opentracing/opentracing-go"
-	//"github.com/opentracing/opentracing-go/log"
 )
 
 type DescribeTGRegistrationsOutput struct {
@@ -28,9 +26,6 @@ type DescribeTransitGatewayRouteTablesOutput struct {
 }
 
 func NewEC2Client(ctx context.Context, profile string, region *string) (*ec2.Client, error) {
-	spanNewEC2Client, ctx := opentracing.StartSpanFromContext(ctx, "newec2client")
-	defer spanNewEC2Client.Finish()
-
 	login := sso.Login{Profile: profile}
 	creds, err := login.GetCredentials(ctx)
 	if err != nil {
@@ -67,9 +62,6 @@ func GetEC2Client(ctx context.Context, clients map[string]map[string]*ec2.Client
 }
 
 func DescribeTransitGateway(ctx context.Context, ec2client *ec2.Client, tg *string) (*ec2types.TransitGateway, error) {
-	spanDescribeTGs, ctx := opentracing.StartSpanFromContext(ctx, "describetransitgws")
-	defer spanDescribeTGs.Finish()
-
 	tgid := strings.Split(aws.ToString(tg), "/")
 
 	// get all transit gateways
@@ -90,9 +82,6 @@ func DescribeTransitGateway(ctx context.Context, ec2client *ec2.Client, tg *stri
 }
 
 func GetTransitGatewayAttachmentsByTG(ctx context.Context, clients map[string]map[string]*ec2.Client, attachmentARN arn.ARN) ([]ec2types.TransitGatewayAttachment, error) {
-	spanDescribeTGAttachments, ctx := opentracing.StartSpanFromContext(ctx, "describetransitgwattachments")
-	defer spanDescribeTGAttachments.Finish()
-
 	login := sso.Login{}
 	login.LoadProfiles()
 
@@ -157,9 +146,6 @@ func GetTransitGatewayAttachmentsByTG(ctx context.Context, clients map[string]ma
 }
 
 func GetTransitGatewayAttachmentsByAttachment(ctx context.Context, ec2client *ec2.Client, attachment string) ([]ec2types.TransitGatewayAttachment, error) {
-	spanDescribeTGAttachments, ctx := opentracing.StartSpanFromContext(ctx, "describetransitgwattachments")
-	defer spanDescribeTGAttachments.Finish()
-
 	tgattach, err := ec2client.DescribeTransitGatewayAttachments(ctx,
 		&ec2.DescribeTransitGatewayAttachmentsInput{
 			Filters: []ec2types.Filter{
@@ -179,9 +165,6 @@ func GetTransitGatewayAttachmentsByAttachment(ctx context.Context, ec2client *ec
 }
 
 func DescribeTransitGatewayRegistrationsFromARN(ctx context.Context, transitGatewaysARN []*string) ([]*DescribeTGRegistrationsOutput, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "describetransitgateway")
-	defer span.Finish()
-
 	clients := make(map[string]map[string]*ec2.Client)
 
 	output := make([]*DescribeTGRegistrationsOutput, len(transitGatewaysARN))
@@ -231,9 +214,6 @@ func DescribeTransitGatewayRegistrationsFromARN(ctx context.Context, transitGate
 }
 
 func DescribeTransitGatewayRouteTables(ctx context.Context, ec2client *ec2.Client) ([]*DescribeTransitGatewayRouteTablesOutput, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "describe transitgateway route tables")
-	defer span.Finish()
-
 	tmp, err := ec2client.DescribeTransitGatewayRouteTables(ctx, &ec2.DescribeTransitGatewayRouteTablesInput{})
 	if err != nil {
 		return nil, err

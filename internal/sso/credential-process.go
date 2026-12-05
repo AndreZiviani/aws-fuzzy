@@ -8,9 +8,7 @@ import (
 	"time"
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/awsprofile"
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/common-fate/clio"
-	opentracing "github.com/opentracing/opentracing-go"
 )
 
 // AWS Creds consumed by credential_process must adhere to this schema
@@ -33,16 +31,6 @@ func NewCredentialProcess(profile string, target awsprofile.SSOTarget, token str
 }
 
 func (p *CredentialProcess) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		fmt.Printf("failed to initialize tracing, %s\n", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	spanSso, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "ssocredentialprocesscmd")
-	defer spanSso.Finish()
-
 	if p.Verbose {
 		clio.SetLevelFromString("debug")
 	}

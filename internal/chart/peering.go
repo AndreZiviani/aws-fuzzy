@@ -10,11 +10,9 @@ import (
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/peering"
 	"github.com/AndreZiviani/aws-fuzzy/internal/sso"
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/go-echarts/go-echarts/v2/charts"
 	"github.com/go-echarts/go-echarts/v2/components"
 	"github.com/go-echarts/go-echarts/v2/opts"
-	opentracing "github.com/opentracing/opentracing-go"
 )
 
 func NewPeering(profile, account, region string) *Peering {
@@ -74,16 +72,6 @@ type Node struct {
 }
 
 func (p *Peering) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		fmt.Printf("failed to initialize tracing, %s\n", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	span, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "chart")
-	defer span.Finish()
-
 	peeringsJson, vpcsJson, err := peering.Peering(ctx, p.Profile, p.Account, p.Region)
 
 	if err != nil {

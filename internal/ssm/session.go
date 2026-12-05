@@ -3,13 +3,10 @@ package ssm
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/ssm_plugin"
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsssm "github.com/aws/aws-sdk-go-v2/service/ssm"
-	opentracing "github.com/opentracing/opentracing-go"
 )
 
 func NewSession(profile, region, shell, instance string, nonInteractive bool) *Session {
@@ -25,9 +22,6 @@ func NewSession(profile, region, shell, instance string, nonInteractive bool) *S
 }
 
 func (p *Session) DoSsm(ctx context.Context, cfg aws.Config, id string) error {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "ssmsession")
-	defer span.Finish()
-
 	input := &awsssm.StartSessionInput{
 		Target:       &id,
 		DocumentName: aws.String(docInteractiveCommand),
@@ -84,15 +78,6 @@ func (p *Session) DoSsm(ctx context.Context, cfg aws.Config, id string) error {
 }
 
 func (p *Session) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		fmt.Printf("failed to initialize tracing, %s\n", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	span, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "ssm")
-
 	if err := validateTarget(p.Instance, p.NonInteractive); err != nil {
 		return err
 	}
@@ -106,8 +91,6 @@ func (p *Session) Execute(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-
-	span.Finish()
 
 	return p.DoSsm(ctx, cfg, aws.ToString(instance.InstanceId))
 }

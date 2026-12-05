@@ -11,12 +11,9 @@ import (
 	"strings"
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/sso"
-	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	awsconfig "github.com/aws/aws-sdk-go-v2/service/configservice"
-	opentracing "github.com/opentracing/opentracing-go"
-	//"github.com/opentracing/opentracing-go/log"
 )
 
 func New(profile, account, region, selectFilter, filter, service, serviceType string, pager bool, limit int) *Config {
@@ -36,16 +33,6 @@ func New(profile, account, region, selectFilter, filter, service, serviceType st
 }
 
 func (p *Config) Execute(ctx context.Context) error {
-	closer, err := tracing.InitTracing()
-	if err != nil {
-		return fmt.Errorf("failed to initialize tracing, %s", err)
-	}
-	defer func() { _ = closer.Close() }()
-
-	tracer := opentracing.GlobalTracer()
-	span, ctx := opentracing.StartSpanFromContextWithTracer(ctx, tracer, "config")
-	defer span.Finish()
-
 	results, err := p.QueryConfig(ctx)
 	if err != nil {
 		return err
@@ -76,8 +63,6 @@ func (p *Config) Print(slices []string) error {
 }
 
 func (p *Config) QueryConfig(ctx context.Context) ([]string, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "config")
-
 	login := sso.Login{Profile: p.Profile}
 	creds, err := login.GetCredentials(ctx)
 	if err != nil {
@@ -92,8 +77,7 @@ func (p *Config) QueryConfig(ctx context.Context) ([]string, error) {
 	configclient := awsconfig.NewFromConfig(cfg)
 
 	// Searching for available aggregators
-	spanGetAggregators, tmpctx := opentracing.StartSpanFromContext(ctx, "configgetaggregators")
-	tmp, err := configclient.DescribeConfigurationAggregators(tmpctx,
+	tmp, err := configclient.DescribeConfigurationAggregators(ctx,
 		&awsconfig.DescribeConfigurationAggregatorsInput{},
 	)
 	if err != nil {
@@ -107,8 +91,6 @@ func (p *Config) QueryConfig(ctx context.Context) ([]string, error) {
 	if len(aggregators) == 0 {
 		return nil, errors.New("could not find any aggregators")
 	}
-
-	spanGetAggregators.Finish()
 
 	// Filter results to an account, if specified by the user
 	accountFilter := ""
@@ -127,7 +109,6 @@ func (p *Config) QueryConfig(ctx context.Context) ([]string, error) {
 	}
 	query := fmt.Sprintf("SELECT %s WHERE %s %s", p.Select, filter, accountFilter)
 
-	spanQuery, _ := opentracing.StartSpanFromContext(ctx, "configquery")
 	configPag := awsconfig.NewSelectAggregateResourceConfigPaginator(
 		configclient,
 		&awsconfig.SelectAggregateResourceConfigInput{
@@ -146,9 +127,7 @@ func (p *Config) QueryConfig(ctx context.Context) ([]string, error) {
 
 		results = append(results, tmp.Results...)
 	}
-	spanQuery.Finish()
 
-	span.Finish()
 	return results, nil
 
 }
