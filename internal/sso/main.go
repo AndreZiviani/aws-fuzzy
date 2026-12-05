@@ -7,13 +7,17 @@ import (
 )
 
 type Login struct {
-	Profile  string
-	Ask      bool
-	MFATOTP  string
-	Verbose  bool
-	Url      bool
-	NoCache  bool
-	profiles awsprofile.Profiles
+	Profile string
+	// SSO, when complete, is used instead of Profile.
+	SSO     awsprofile.SSOTarget
+	Ask     bool
+	MFATOTP string
+	Verbose bool
+	Url     bool
+	NoCache bool
+
+	config    *awsprofile.Config
+	configErr error
 }
 
 type Console struct {
@@ -31,12 +35,9 @@ type Browser struct {
 	Verbose    bool
 }
 
-type Configure struct {
-	Verbose bool
-}
-
 type CredentialProcess struct {
 	Profile string
+	SSO     awsprofile.SSOTarget
 	MFATOTP string
 	Verbose bool
 }
@@ -110,27 +111,22 @@ func Command() *cli.Command {
 				},
 			},
 			{
-				Name:  "configure",
-				Usage: "Configure AWS SSO",
-				Flags: []cli.Flag{
-					&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "Enable verbose messages"},
-				},
-				Action: func(c *cli.Context) error {
-					login := NewConfigure(c.Bool("verbose"))
-
-					return login.Execute(c.Context)
-				},
-			},
-			{
 				Name:  "credential-process",
 				Usage: "Integrate with native AWS CLI",
+				Description: "Prints credentials in the credential_process format. IAM Identity Center\n" +
+					"profiles pass --session, --account and --role and need no profile lookup;\n" +
+					"other profiles are named with --profile.",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use", Value: "$AWS_PROFILE", EnvVars: []string{"AWSFUZZY_PROFILE", "AWS_PROFILE"}},
+					&cli.StringFlag{Name: "session", Usage: "sso-session name"},
+					&cli.StringFlag{Name: "account", Usage: "AWS account ID"},
+					&cli.StringFlag{Name: "role", Usage: "IAM Identity Center role (permission set) name"},
+					&cli.StringFlag{Name: "profile", Aliases: []string{"p"}, Usage: "What profile to use, when --session is not given", Value: "$AWS_PROFILE", EnvVars: []string{"AWSFUZZY_PROFILE", "AWS_PROFILE"}},
 					&cli.StringFlag{Name: "token", Aliases: []string{"t"}, Usage: "MFA TOTP if using IAM authentication with MFA"},
 					&cli.BoolFlag{Name: "verbose", Aliases: []string{"v"}, Usage: "Enable verbose messages"},
 				},
 				Action: func(c *cli.Context) error {
 					cp := NewCredentialProcess(c.String("profile"),
+						awsprofile.SSOTarget{Session: c.String("session"), Account: c.String("account"), Role: c.String("role")},
 						c.String("token"),
 						c.Bool("verbose"),
 					)
@@ -141,8 +137,7 @@ func Command() *cli.Command {
 		},
 	}
 
-	config := afconfig.NewDefaultConfig()
-	_ = config.SetupConfigFolder()
+	_ = afconfig.SetupConfigFolder()
 
 	return &command
 }

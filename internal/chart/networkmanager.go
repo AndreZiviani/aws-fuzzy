@@ -49,10 +49,9 @@ func mapRegistrations(tgs []*vpc.DescribeTGRegistrationsOutput) *opts.TreeData {
 
 		// Create Tree nodes
 		for _, attachment := range tg.Attachments {
-			profile, err := login.GetProfileFromID(aws.ToString(attachment.ResourceOwnerId))
-			account := profile.Name
-			if err != nil {
-				account = *attachment.ResourceOwnerId
+			account := aws.ToString(attachment.ResourceOwnerId)
+			if profile, err := login.GetProfileFromID(account); err == nil {
+				account = profile.Name
 			}
 
 			name := fmt.Sprintf("%s\n%s\n%s\n%s",

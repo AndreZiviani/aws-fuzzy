@@ -2,6 +2,7 @@ package awsprofile
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"time"
@@ -9,139 +10,17 @@ import (
 	"github.com/AndreZiviani/aws-fuzzy/internal/afconfig"
 	"github.com/AndreZiviani/aws-fuzzy/internal/securestorage"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
-	"github.com/aws/aws-sdk-go-v2/service/sso"
-	ssotypes "github.com/aws/aws-sdk-go-v2/service/sso/types"
 	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
 	ssooidctypes "github.com/aws/aws-sdk-go-v2/service/ssooidc/types"
-	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/common-fate/clio"
-	"github.com/hako/durafmt"
-	"github.com/pkg/errors"
-	"gopkg.in/ini.v1"
 )
 
-// Implements Assumer
-type AwsSsoAssumer struct {
-}
-
-func (asa *AwsSsoAssumer) AssumeTerminal(ctx context.Context, c *Profile, configOpts ConfigOpts) (aws.Credentials, error) {
-	return c.SSOLogin(ctx, configOpts)
-}
-
-func (asa *AwsSsoAssumer) AssumeConsole(ctx context.Context, c *Profile, configOpts ConfigOpts) (aws.Credentials, error) {
-	return c.SSOLogin(ctx, configOpts)
-}
-
-func (asa *AwsSsoAssumer) Type() string {
-	return ProfileTypeSSO
-}
-
-// Matches the profile type on whether it is an sso profile by checking for ssoaccountid.
-func (asa *AwsSsoAssumer) ProfileMatchesType(rawProfile *ini.Section, parsedProfile config.SharedConfig) bool {
-	return parsedProfile.SSOAccountID != ""
-}
-
-func (c *Profile) SSOLogin(ctx context.Context, configOpts ConfigOpts) (aws.Credentials, error) {
-
-	rootProfile := c
-	requiresAssuming := false
-	if len(c.Parents) > 0 {
-		rootProfile = c.Parents[0]
-
-		requiresAssuming = true
-	}
-
-	var startURL, ssoTokenKey string
-	cfg := aws.NewConfig()
-
-	if c.AWSConfig.SSOSession != nil {
-		startURL = c.AWSConfig.SSOSession.SSOStartURL
-		ssoTokenKey = c.AWSConfig.SSOSession.Name
-		cfg.Region = c.AWSConfig.SSOSession.SSORegion
-	} else {
-		startURL = rootProfile.AWSConfig.SSOStartURL
-		ssoTokenKey = startURL
-		cfg.Region = rootProfile.AWSConfig.SSORegion
-	}
-
-	secureSSOTokenStorage := securestorage.NewSecureSSOTokenStorage()
-	cachedToken := secureSSOTokenStorage.GetValidSSOToken(ctx, ssoTokenKey)
-	var accessToken *string
-	if cachedToken == nil {
-		newSSOToken, err := SSOLoginFlow(ctx, *cfg, startURL, c.Name, configOpts.PrintOnly)
-		if err != nil {
-			return aws.Credentials{}, err
-		}
-
-		secureSSOTokenStorage.StoreSSOToken(ssoTokenKey, *newSSOToken)
-		accessToken = &newSSOToken.AccessToken
-	} else {
-		accessToken = &cachedToken.AccessToken
-	}
-
-	// create sso client
-	ssoClient := sso.NewFromConfig(*cfg)
-	res, err := ssoClient.GetRoleCredentials(ctx, &sso.GetRoleCredentialsInput{AccessToken: accessToken, AccountId: &rootProfile.AWSConfig.SSOAccountID, RoleName: &rootProfile.AWSConfig.SSORoleName})
-	if err != nil {
-		var unauthorised *ssotypes.UnauthorizedException
-		if errors.As(err, &unauthorised) {
-			// possible error with the access token we used, in this case we should clear our cached token and request a new one if the user tries again
-			secureSSOTokenStorage.ClearSSOToken(ssoTokenKey)
-		}
-		return aws.Credentials{}, err
-	}
-	rootCreds := TypeRoleCredsToAwsCreds(*res.RoleCredentials)
-	credProvider := &CredProv{rootCreds}
-
-	if requiresAssuming {
-		// return creds, nil
-		toAssume := append([]*Profile{}, c.Parents[1:]...)
-		toAssume = append(toAssume, c)
-		for i, p := range toAssume {
-			region, err := c.Region(ctx)
-			if err != nil {
-				return aws.Credentials{}, err
-			}
-			// in order to support profiles which do not specify a region, we use the default region when assuming the role
-			stsClient := sts.New(sts.Options{Credentials: aws.NewCredentialsCache(credProvider), Region: region})
-			stsp := stscreds.NewAssumeRoleProvider(stsClient, p.AWSConfig.RoleARN, func(aro *stscreds.AssumeRoleOptions) {
-				// all configuration goes in here for this profile
-				if p.AWSConfig.RoleSessionName != "" {
-					aro.RoleSessionName = p.AWSConfig.RoleSessionName
-				} else {
-					aro.RoleSessionName = sessionName()
-				}
-				if p.AWSConfig.MFASerial != "" {
-					aro.SerialNumber = &p.AWSConfig.MFASerial
-					aro.TokenProvider = MfaTokenProvider
-				} else if c.AWSConfig.MFASerial != "" {
-					aro.SerialNumber = &c.AWSConfig.MFASerial
-					aro.TokenProvider = MfaTokenProvider
-				}
-				aro.Duration = configOpts.Duration
-				if p.AWSConfig.ExternalID != "" {
-					aro.ExternalID = &p.AWSConfig.ExternalID
-				}
-			})
-			stsCreds, err := stsp.Retrieve(ctx)
-			if err != nil {
-				return aws.Credentials{}, err
-			}
-			// only print for sub assumes because the final credentials are printed at the end of the assume command
-			// this is here for visibility in to role traversals when assuming a final profile with sso
-			if i < len(toAssume)-1 {
-				durationDescription := durafmt.Parse(time.Until(stsCreds.Expires) * time.Second).LimitFirstN(1).String()
-				clio.Successf("Assumed parent profile: [%s](%s) session credentials will expire %s", p.Name, region, durationDescription)
-			}
-			credProvider = &CredProv{stsCreds}
-
-		}
-	}
-	return credProvider.Credentials, nil
-
-}
+const (
+	// OAuth 2.0 grant types for SSO OIDC
+	GrantTypeDeviceCode   = "urn:ietf:params:oauth:grant-type:device_code"
+	GrantTypeAuthCode     = "authorization_code"
+	GrantTypeRefreshToken = "refresh_token"
+)
 
 // pkceCacheKeySuffix distinguishes PKCE client registrations from device code ones in the cache.
 const pkceCacheKeySuffix = ":pkce"
@@ -155,11 +34,11 @@ type ClientRegistrationOpts struct {
 
 // getOrRegisterClient returns a cached client registration if available, or registers a new one.
 // PKCE and device code flows use separate cache keys to avoid conflicts, since PKCE registrations
-// require IssuerUrl and RedirectUris that device code registrations don't have.
+// require IssuerUrl and RedirectUris that device code registrations do not have.
 func getOrRegisterClient(ctx context.Context, ssooidcClient *ssooidc.Client, cfg aws.Config, startUrl string, grantTypes []string, opts *ClientRegistrationOpts) (*securestorage.ClientRegistration, error) {
 	regStore := securestorage.NewSecureClientRegistrationStorage()
 
-	// Use a separate cache key for PKCE registrations so they don't collide
+	// Use a separate cache key for PKCE registrations so they do not collide
 	// with device code registrations (which lack IssuerUrl/RedirectUris).
 	cacheKey := startUrl
 	if opts != nil && opts.IssuerUrl != "" {
@@ -205,8 +84,9 @@ func getOrRegisterClient(ctx context.Context, ssooidcClient *ssooidc.Client, cfg
 	return reg, nil
 }
 
-// openBrowserForSSO opens the given URL in the user's browser (custom or default).
-func openBrowserForSSO(afcfg afconfig.Config, url, profile string, printOnly bool) error {
+// openBrowserForSSO opens the given URL in the user browser (custom or default).
+// The browser container is named after the sso-session.
+func openBrowserForSSO(afcfg afconfig.Config, url string, s *Session, printOnly bool) error {
 	if afcfg.CustomSSOBrowserPath != "" {
 		cmd := exec.Command(afcfg.CustomSSOBrowserPath, url)
 		err := cmd.Start()
@@ -220,21 +100,22 @@ func openBrowserForSSO(afcfg afconfig.Config, url, profile string, printOnly boo
 		}
 		return nil
 	}
-	return LaunchBrowser(url, profile, "sso", printOnly)
+	return LaunchBrowser(url, BrowserTarget{Container: s.Name, Section: s.Section}, printOnly)
 }
 
 // SSOLoginFlow tries PKCE authorization first, falling back to device code flow.
-// PKCE is the default since it's more secure and has better UX (no manual device code entry).
+// PKCE is the default since it is more secure and has better UX (no manual device code entry).
 // Fallback to device code happens when: printOnly mode, AWS_FUZZY_USE_DEVICE_CODE=true,
-// headless environment detected, or PKCE flow fails (e.g., can't bind local port).
-func SSOLoginFlow(ctx context.Context, cfg aws.Config, startUrl string, profile string, printOnly bool) (*securestorage.SSOToken, error) {
+// headless environment detected, or PKCE flow fails (e.g., cannot bind local port).
+func SSOLoginFlow(ctx context.Context, s *Session, printOnly bool) (*securestorage.SSOToken, error) {
+	cfg := aws.Config{Region: s.Region}
 	useDeviceCode := os.Getenv("AWS_FUZZY_USE_DEVICE_CODE") == "true"
 
 	if !printOnly && !useDeviceCode {
 		if IsHeadlessEnvironment() {
 			clio.Warn("Headless environment detected (SSH, container, or CI), using device code flow")
 		} else {
-			token, err := SSOPKCEFlowFromStartUrl(ctx, cfg, startUrl, profile)
+			token, err := SSOPKCEFlowFromStartUrl(ctx, cfg, s)
 			if err == nil {
 				return token, nil
 			}
@@ -242,11 +123,11 @@ func SSOLoginFlow(ctx context.Context, cfg aws.Config, startUrl string, profile 
 		}
 	}
 
-	return SSODeviceCodeFlowFromStartUrl(ctx, cfg, startUrl, profile, printOnly)
+	return SSODeviceCodeFlowFromStartUrl(ctx, cfg, s, printOnly)
 }
 
 // SSODeviceCodeFlowFromStartUrl contains all the steps to complete a device code flow to retrieve an SSO token
-func SSODeviceCodeFlowFromStartUrl(ctx context.Context, cfg aws.Config, startUrl string, profile string, printOnly bool) (*securestorage.SSOToken, error) {
+func SSODeviceCodeFlowFromStartUrl(ctx context.Context, cfg aws.Config, s *Session, printOnly bool) (*securestorage.SSOToken, error) {
 	afcfg, err := afconfig.NewLoadedConfig()
 	if err != nil {
 		return nil, err
@@ -254,7 +135,7 @@ func SSODeviceCodeFlowFromStartUrl(ctx context.Context, cfg aws.Config, startUrl
 
 	ssooidcClient := ssooidc.NewFromConfig(cfg)
 
-	reg, err := getOrRegisterClient(ctx, ssooidcClient, cfg, startUrl, []string{GrantTypeDeviceCode, GrantTypeRefreshToken}, nil)
+	reg, err := getOrRegisterClient(ctx, ssooidcClient, cfg, s.StartURL, []string{GrantTypeDeviceCode, GrantTypeRefreshToken}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +143,7 @@ func SSODeviceCodeFlowFromStartUrl(ctx context.Context, cfg aws.Config, startUrl
 	deviceAuth, err := ssooidcClient.StartDeviceAuthorization(ctx, &ssooidc.StartDeviceAuthorizationInput{
 		ClientId:     &reg.ClientID,
 		ClientSecret: &reg.ClientSecret,
-		StartUrl:     aws.String(startUrl),
+		StartUrl:     aws.String(s.StartURL),
 	})
 	if err != nil {
 		return nil, err
@@ -274,7 +155,7 @@ func SSODeviceCodeFlowFromStartUrl(ctx context.Context, cfg aws.Config, startUrl
 		clio.Info(url)
 	}
 
-	if err := openBrowserForSSO(afcfg, url, profile, printOnly); err != nil {
+	if err := openBrowserForSSO(afcfg, url, s, printOnly); err != nil {
 		return nil, err
 	}
 

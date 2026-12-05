@@ -53,8 +53,7 @@ func ExtractAssets() (string, error) {
 		return "", err
 	}
 
-	cfg := afconfig.NewDefaultConfig()
-	configDir, _ := cfg.ConfigFolder()
+	configDir, _ := afconfig.ConfigFolder()
 	pluginPath := filepath.Join(configDir, GetSsmPluginName())
 	info, err := os.Stat(pluginPath)
 

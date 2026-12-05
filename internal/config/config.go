@@ -118,7 +118,7 @@ func (p *Config) QueryConfig(ctx context.Context) ([]string, error) {
 			fmt.Printf("failed to get account %s, %s\n", p.Account, err)
 			return nil, err
 		}
-		accountFilter = fmt.Sprintf(" AND accountId like '%s'", account.AWSConfig.SSOAccountID)
+		accountFilter = fmt.Sprintf(" AND accountId like '%s'", account.AccountID())
 	}
 
 	filter := fmt.Sprintf("resourceType like 'AWS::%s::%s'", p.Service, p.Type)

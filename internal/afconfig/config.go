@@ -1,98 +1,84 @@
-// package config stores configuration around
+// Package afconfig stores the aws-fuzzy user configuration (browser choice).
 package afconfig
 
 import (
 	"os"
-	"path"
-	"runtime"
+	"path/filepath"
 
 	"github.com/BurntSushi/toml"
 )
 
+const (
+	// AppName names the configuration folder, ~/.aws-fuzzy.
+	AppName = "aws-fuzzy"
+	// KeyPrefix prefixes aws-fuzzy specific keys in the AWS config file,
+	// for example aws_fuzzy_firefox_color.
+	KeyPrefix = "aws_fuzzy"
+)
+
 type Config struct {
-	AppName        string
-	AppNameConfig  string
 	DefaultBrowser string
 	// used to override the builtin filepaths for custom installation locations
-	CustomBrowserPath      string
-	CustomSSOBrowserPath   string
-	Keyring                *KeyringConfig `toml:",omitempty"`
-	Ordering               string
-	ExportCredentialSuffix string
-}
-
-type KeyringConfig struct {
-	Backend                 *string `toml:",omitempty"`
-	KeychainName            *string `toml:",omitempty"`
-	FileDir                 *string `toml:",omitempty"`
-	LibSecretCollectionName *string `toml:",omitempty"`
+	CustomBrowserPath    string
+	CustomSSOBrowserPath string
 }
 
 func NewLoadedConfig() (Config, error) {
-	cfg := NewDefaultConfig()
+	var cfg Config
 	err := cfg.Load()
 	return cfg, err
 }
 
-// NewDefaultConfig returns a config with OS specific defaults populated
-func NewDefaultConfig() Config {
-	cfg := Config{AppName: "aws-fuzzy", AppNameConfig: "aws_fuzzy"}
-
-	// macos devices should default to the keychain backend
-	if runtime.GOOS == "darwin" {
-		keychain := "keychain"
-		cfg.Keyring = &KeyringConfig{
-			Backend: &keychain,
-		}
-	}
-	return cfg
-}
-
-// checks and or creates the config folder on startup
-func (c Config) SetupConfigFolder() error {
-	configFolder, err := c.ConfigFolder()
+// SetupConfigFolder creates the configuration folder when it is missing.
+func SetupConfigFolder() error {
+	configFolder, err := ConfigFolder()
 	if err != nil {
 		return err
 	}
 	return os.MkdirAll(configFolder, 0700)
 }
 
-func (c Config) ConfigFolder() (string, error) {
+// ConfigFolder returns ~/.aws-fuzzy.
+func ConfigFolder() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	// check if the config folder already exists
-	return path.Join(home, "."+c.AppName), nil
+	return filepath.Join(home, "."+AppName), nil
 }
 
+func configFilePath() (string, error) {
+	configFolder, err := ConfigFolder()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(configFolder, "config"), nil
+}
+
+// Load reads the configuration file. Keys this version no longer knows, such
+// as the AppName, Keyring or Ordering of older versions, are ignored and
+// dropped at the next Save.
 func (c *Config) Load() error {
-	configFolder, err := c.ConfigFolder()
+	path, err := configFilePath()
 	if err != nil {
 		return err
 	}
-	configFilePath := path.Join(configFolder, "config")
-
-	file, err := os.OpenFile(configFilePath, os.O_RDWR|os.O_CREATE, 0600)
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-
-	//c := NewDefaultConfig()
 
 	_, err = toml.NewDecoder(file).Decode(c)
 	return err
 }
 
 func (c *Config) Save() error {
-	configFolder, err := c.ConfigFolder()
+	path, err := configFilePath()
 	if err != nil {
 		return err
 	}
-	configFilePath := path.Join(configFolder, "config")
-
-	file, err := os.OpenFile(configFilePath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
