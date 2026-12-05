@@ -1,5 +1,3 @@
-//go:build embedplugin
-
 package ssm_plugin
 
 import (

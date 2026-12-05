@@ -3,9 +3,7 @@
 package ssm_plugin
 
 import (
-	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -46,41 +44,4 @@ func ExtractAssets() (string, error) {
 		return "", err
 	}
 	return extractPlugin(filepath.Join(configDir, GetSsmPluginName()), plugin)
-}
-
-// extractPlugin makes path an executable file holding exactly plugin. A copy
-// that already matches is left alone. Anything else, such as the plugin of an
-// older aws-fuzzy release, is replaced through a temporary file renamed over
-// path, never rewritten in place, so a copy that is running at the time is
-// not disturbed.
-func extractPlugin(path string, plugin []byte) (string, error) {
-	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, plugin) {
-		info, err := os.Stat(path)
-		if err == nil && (runtime.GOOS == "windows" || info.Mode().Perm()&0o100 != 0) {
-			return path, nil
-		}
-	}
-
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return "", err
-	}
-	// after a successful rename the temporary name no longer exists
-	defer func() { _ = os.Remove(tmp.Name()) }()
-
-	if _, err := tmp.Write(plugin); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if err := tmp.Chmod(0o755); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return "", err
-	}
-	return path, nil
 }
