@@ -117,6 +117,7 @@ type Model struct {
 	// for each set of prefixes the filter has started so far.
 	prefixes []string
 	variants map[string]*variant
+	given    *variant // the variant the matcher was given
 
 	fz    *fzfwrapper.Wrapper
 	input textinput.Model
@@ -262,7 +263,12 @@ func (m *Model) refilter() {
 
 	v := m.searchText(m.unlockedBy(text))
 	m.ix = v.ix
-	m.fz.SetInput(v.texts)
+	if v != m.given {
+		// the wrapper reads its input when it matches, so it only needs to
+		// be handed a new one when the variant changes
+		m.given = v
+		m.fz.SetInput(v.texts)
+	}
 
 	if strings.TrimSpace(text) == "" {
 		m.rows = make([]row, 0, len(m.items))
