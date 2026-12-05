@@ -143,11 +143,9 @@ func TestDescribeTransitGatewayRouteTablesListError(t *testing.T) {
 	}
 }
 
-// The error of SearchTransitGatewayRoutes is dropped, and the result is read
-// right after, which dereferences nil when the call failed.
+// A failing SearchTransitGatewayRoutes is reported with the route table that
+// failed.
 func TestDescribeTransitGatewayRouteTablesSearchError(t *testing.T) {
-	t.Skip("known bug: a failing SearchTransitGatewayRoutes panics with a nil pointer dereference, see the report on this branch")
-
 	client, _ := newFakeEC2(t, map[string]func(map[string]string) (int, string){
 		"DescribeTransitGatewayRouteTables": func(map[string]string) (int, string) {
 			return 200, xml("DescribeTransitGatewayRouteTables", `<transitGatewayRouteTables><item><transitGatewayRouteTableId>tgw-rtb-1</transitGatewayRouteTableId></item></transitGatewayRouteTables>`)
@@ -155,8 +153,15 @@ func TestDescribeTransitGatewayRouteTablesSearchError(t *testing.T) {
 		"SearchTransitGatewayRoutes": func(map[string]string) (int, string) { return 403, apiError },
 	})
 
-	if _, err := DescribeTransitGatewayRouteTables(context.Background(), client); err == nil {
+	tables, err := DescribeTransitGatewayRouteTables(context.Background(), client)
+	if err == nil {
 		t.Fatal("expected the search error to be reported")
+	}
+	if !strings.Contains(err.Error(), "tgw-rtb-1") || !strings.Contains(err.Error(), "UnauthorizedOperation") {
+		t.Errorf("error = %v, want it to name the route table and the cause", err)
+	}
+	if tables != nil {
+		t.Errorf("tables = %v, want nil", tables)
 	}
 }
 
