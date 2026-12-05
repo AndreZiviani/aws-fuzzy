@@ -20,10 +20,10 @@ import (
 )
 
 const (
-	tokenPrefix      = "k8s-aws-v1."
-	tokenTTL         = 15 * time.Minute
-	presignedURLTTL  = 60 // seconds, must be part of the signed URL for EKS to accept it
-	clusterIDHeader  = "x-k8s-aws-id"
+	tokenPrefix     = "k8s-aws-v1."
+	tokenTTL        = 15 * time.Minute
+	presignedURLTTL = 60 // seconds, must be part of the signed URL for EKS to accept it
+	clusterIDHeader = "x-k8s-aws-id"
 )
 
 // ExecCredential matches the Kubernetes client.authentication.k8s.io/v1beta1 ExecCredential format

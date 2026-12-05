@@ -5,8 +5,8 @@ package keyring
 import (
 	"fmt"
 
-	dbus "github.com/godbus/dbus/v5"
 	ss "github.com/AndreZiviani/aws-fuzzy/internal/keyring/secret_service"
+	dbus "github.com/godbus/dbus/v5"
 )
 
 type secretServiceProvider struct{}
