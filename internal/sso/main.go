@@ -171,6 +171,22 @@ func Command() *cli.Command {
 					return s.Execute(c.Context)
 				},
 			},
+			{
+				Name:  "profiles",
+				Usage: "List profiles as tab-separated name, account, role and session",
+				Description: "Prints one line per profile of the AWS config and credentials files,\n" +
+					"sorted by name, with no header, for shell pickers:\n\n" +
+					"   aws-fuzzy sso profiles | fzf | cut -f1\n\n" +
+					"Role and session are set for IAM Identity Center profiles; the account is\n" +
+					"also taken from role_arn. Reads only the files: no AWS call, no keychain.",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "session", Aliases: []string{"s"}, Usage: "Only list profiles of this sso-session"},
+				},
+				Action: func(c *cli.Context) error {
+					p := Profiles{Session: c.String("session")}
+					return p.Execute()
+				},
+			},
 		},
 	}
 
