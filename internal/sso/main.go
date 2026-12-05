@@ -150,6 +150,27 @@ func Command() *cli.Command {
 					return m.Execute(c.Context)
 				},
 			},
+			{
+				Name:  "sync",
+				Usage: "Add a profile for every IAM Identity Center role that has none",
+				Description: "Lists the accounts and roles each sso-session grants and appends a profile\n" +
+					"for every (session, account, role) that no profile covers. Existing profiles\n" +
+					"are never renamed, rewritten or removed; profiles whose role is no longer\n" +
+					"granted are reported. Prints what it would add unless --write is given.\n\n" +
+					"Name placeholders: {account} (account name), {account_id}, {role}, {session}.\n" +
+					"Names are lowercased, other characters become '-', and duplicates get a\n" +
+					"numeric suffix.",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "session", Aliases: []string{"s"}, Usage: "Only sync this sso-session (default: all)"},
+					&cli.StringFlag{Name: "name", Usage: "Template for new profile names", Value: DefaultNameTemplate},
+					&cli.BoolFlag{Name: "write", Aliases: []string{"w"}, Usage: "Append the new profiles, keeping a timestamped backup"},
+					&cli.BoolFlag{Name: "url", Aliases: []string{"u"}, Usage: "Only print the login url if a login is needed"},
+				},
+				Action: func(c *cli.Context) error {
+					s := Sync{Session: c.String("session"), Template: c.String("name"), Write: c.Bool("write"), Url: c.Bool("url")}
+					return s.Execute(c.Context)
+				},
+			},
 		},
 	}
 

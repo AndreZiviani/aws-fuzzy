@@ -151,7 +151,7 @@ func classify(p *Profile) {
 				p.Err = fmt.Errorf("profile %s: credential_process needs --session, --account and --role", p.Name)
 			case HasOldFormatKeys(s) || args.Profile == "" || args.Profile == p.Name:
 				p.Kind = KindInvalid
-				p.Err = fmt.Errorf("profile %s %w", p.Name, errOldFormat)
+				p.Err = fmt.Errorf("profile %s %w", p.Name, ErrOldFormat)
 			default:
 				p.Kind, p.AliasOf = KindAlias, args.Profile
 			}
@@ -160,7 +160,7 @@ func classify(p *Profile) {
 	}
 	if HasOldFormatKeys(s) {
 		p.Kind = KindInvalid
-		p.Err = fmt.Errorf("profile %s %w", p.Name, errOldFormat)
+		p.Err = fmt.Errorf("profile %s %w", p.Name, ErrOldFormat)
 		return
 	}
 	native := SSOTarget{

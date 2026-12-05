@@ -81,8 +81,8 @@ var (
 	ErrSessionNotFound = errors.New("sso-session not found")
 )
 
-// errOldFormat is returned for profiles still using the aws_fuzzy_sso_* keys.
-var errOldFormat = errors.New("uses the old aws-fuzzy profile format, run `aws-fuzzy sso migrate`")
+// ErrOldFormat is returned for profiles still using the aws_fuzzy_sso_* keys.
+var ErrOldFormat = errors.New("uses the old aws-fuzzy profile format, run `aws-fuzzy sso migrate`")
 
 // ConfigFilePath returns the AWS config file path, honouring AWS_CONFIG_FILE.
 func ConfigFilePath() string {
@@ -223,6 +223,11 @@ func (c *Config) ProfileForAccount(id string) (*Profile, error) {
 		}
 	}
 	return nil, fmt.Errorf("could not find a profile with account id %s", id)
+}
+
+// CredentialProcess returns the credential_process value, or "".
+func (p *Profile) CredentialProcess() string {
+	return keyValue(p.Section, "credential_process")
 }
 
 // Region returns the region key of the profile, or "".

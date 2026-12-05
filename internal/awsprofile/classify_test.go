@@ -122,7 +122,7 @@ func TestClassifyMixedConfig(t *testing.T) {
 	}
 
 	old, _ := cfg.Profile("old")
-	if !errors.Is(old.Err, errOldFormat) {
+	if !errors.Is(old.Err, ErrOldFormat) {
 		t.Errorf("old profile error %v does not point at sso migrate", old.Err)
 	}
 

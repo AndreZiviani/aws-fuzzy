@@ -107,7 +107,7 @@ credential_process = aws-fuzzy sso credential-process --profile self
 	r := newTestResolver(t)
 	ctx := context.Background()
 
-	if _, err := r.ProfileCredentials(ctx, "old"); !errors.Is(err, errOldFormat) {
+	if _, err := r.ProfileCredentials(ctx, "old"); !errors.Is(err, ErrOldFormat) {
 		t.Errorf("old: %v", err)
 	}
 	if _, err := r.ProfileCredentials(ctx, "partial"); err == nil {
