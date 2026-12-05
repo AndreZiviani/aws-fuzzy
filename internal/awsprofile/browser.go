@@ -6,9 +6,9 @@ import (
 	"os"
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/afconfig"
-	gbrowser "github.com/common-fate/granted/pkg/browser"
-	"github.com/common-fate/granted/pkg/forkprocess"
-	glauncher "github.com/common-fate/granted/pkg/launcher"
+	gbrowser "github.com/fwdcloudsec/granted/pkg/browser"
+	"github.com/fwdcloudsec/granted/pkg/forkprocess"
+	glauncher "github.com/fwdcloudsec/granted/pkg/launcher"
 	"gopkg.in/ini.v1"
 )
 

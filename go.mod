@@ -18,8 +18,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0
 	github.com/aws/smithy-go v1.28.13
 	github.com/common-fate/clio v1.2.3
-	github.com/common-fate/granted v0.38.0
 	github.com/danieljoos/wincred v1.2.3
+	github.com/fwdcloudsec/granted v0.40.0
 	github.com/gdamore/tcell/v2 v2.13.10
 	github.com/gjbae1212/go-wraperror v0.7.0
 	github.com/go-echarts/go-echarts/v2 v2.3.3

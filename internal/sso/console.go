@@ -6,7 +6,7 @@ import (
 
 	"github.com/AndreZiviani/aws-fuzzy/internal/awsprofile"
 	"github.com/AndreZiviani/aws-fuzzy/internal/tracing"
-	gconsole "github.com/common-fate/granted/pkg/console"
+	gconsole "github.com/fwdcloudsec/granted/pkg/console"
 	opentracing "github.com/opentracing/opentracing-go"
 )
 
